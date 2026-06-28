@@ -21,7 +21,10 @@ defmodule Tango.TangoTest do
   by a read round-trips — which is exactly what makes it a good interop oracle.
   """
 
-  @behaviour Tango.Device
+  # `introspection: :static` (the default) lets `Tango.Device.Server` cache the
+  # 46-entry attribute matrix and the command list once at init instead of this
+  # device rebuilding them on every read/config/command query (B5, finding #9).
+  use Tango.Device
 
   # ---- the type table (drives both attributes and per-type seeds) ----------
 
@@ -85,7 +88,7 @@ defmodule Tango.TangoTest do
     %{
       name: Keyword.fetch!(opts, :name),
       dev_state: :RUNNING,
-      mem: seed_memory()
+      mem: seed_memory(type_attrs())
     }
   end
 
@@ -101,7 +104,11 @@ defmodule Tango.TangoTest do
   # ---- behaviour: commands -------------------------------------------------
 
   @impl true
-  def commands(_s) do
+  # Static (state-independent): `Tango.Device.Server` calls this once at init and
+  # caches it (see `use Tango.Device` above).
+  def commands(_s), do: build_commands()
+
+  defp build_commands do
     scalar = for {name, {_t, code}} <- @scalar_cmds, do: cmd_info(name, code)
     seq = for {name, {_t, code}} <- @seq_cmds, do: cmd_info(name, code)
 
@@ -177,9 +184,7 @@ defmodule Tango.TangoTest do
   # ---- behaviour: attributes ----------------------------------------------
 
   @impl true
-  def attributes(_s) do
-    type_attrs() ++ special_attrs()
-  end
+  def attributes(_s), do: type_attrs() ++ special_attrs()
 
   # Per scalar type: scalar (RW, memorized), scalar_ro (READ), spectrum (RW),
   # image (RW).
@@ -232,14 +237,11 @@ defmodule Tango.TangoTest do
   # check error propagation on reads.
   def read_attribute("no_value", _s) do
     {:error,
-     Tango.DevFailed.new([
-       %Tango.DevError{
-         reason: "API_AttrValueNotSet",
-         severity: :ERR,
-         desc: "Attribute no_value has never been set",
-         origin: "Tango.TangoTest"
-       }
-     ])}
+     Tango.DevFailed.error(
+       "API_AttrValueNotSet",
+       "Attribute no_value has never been set",
+       "Tango.TangoTest"
+     )}
   end
 
   def read_attribute(name, s) do
@@ -265,8 +267,8 @@ defmodule Tango.TangoTest do
 
   # ---- per-attribute seed values (the memorized defaults) ------------------
 
-  defp seed_memory do
-    base = Map.new(type_attrs(), fn spec -> {spec.name, seed_for(spec)} end)
+  defp seed_memory(type_attrs) do
+    base = Map.new(type_attrs, fn spec -> {spec.name, seed_for(spec)} end)
 
     base
     |> Map.put("enum_scalar", 1)
@@ -302,35 +304,18 @@ defmodule Tango.TangoTest do
   # ---- errors --------------------------------------------------------------
 
   defp attr_not_found(name) do
-    Tango.DevFailed.new([
-      %Tango.DevError{
-        reason: "API_AttrNotFound",
-        severity: :ERR,
-        desc: "Attribute #{name} not found",
-        origin: "Tango.TangoTest"
-      }
-    ])
+    Tango.DevFailed.error("API_AttrNotFound", "Attribute #{name} not found", "Tango.TangoTest")
   end
 
   defp read_only(name) do
-    Tango.DevFailed.new([
-      %Tango.DevError{
-        reason: "API_AttrNotWritable",
-        severity: :ERR,
-        desc: "Attribute #{name} is read-only",
-        origin: "Tango.TangoTest"
-      }
-    ])
+    Tango.DevFailed.error(
+      "API_AttrNotWritable",
+      "Attribute #{name} is read-only",
+      "Tango.TangoTest"
+    )
   end
 
   defp command_not_found(cmd) do
-    Tango.DevFailed.new([
-      %Tango.DevError{
-        reason: "API_CommandNotFound",
-        severity: :ERR,
-        desc: "Command #{cmd} not found",
-        origin: "Tango.TangoTest"
-      }
-    ])
+    Tango.DevFailed.error("API_CommandNotFound", "Command #{cmd} not found", "Tango.TangoTest")
   end
 end

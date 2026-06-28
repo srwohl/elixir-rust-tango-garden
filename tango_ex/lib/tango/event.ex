@@ -54,6 +54,19 @@ defmodule Tango.Event do
     [topic, <<1>>, call, body]
   end
 
+  @doc """
+  Build the 4 frames of a Tango ZMQ **error event** (`call_is_except = true`),
+  carrying a `DevErrorList`: `[topic, endian, CDR(ZmqCallInfo), padding <>
+  CDR(DevError[])@8]`. cppTango fires these e.g. when polling stops on a subscribed
+  attribute. The decode side already handles the except branch at offset 8.
+  """
+  @spec encode_error_event(binary(), non_neg_integer(), Tango.DevFailed.t()) :: [binary()]
+  def encode_error_event(topic, ctr, %Tango.DevFailed{errors: errors}) do
+    call = CallInfo.encode(%CallInfo{version: 1, ctr: ctr, call_is_except: true})
+    body = @data_padding <> CDR.encode_at(8, &CDR.enc_dev_error_seq(&1, errors))
+    [topic, <<1>>, call, body]
+  end
+
   @doc "Decode the multipart frames of a Tango ZMQ event or heartbeat."
   @spec decode([binary()]) :: t()
   def decode([topic, endian, call_cdr]) do

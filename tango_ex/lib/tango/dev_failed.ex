@@ -21,6 +21,12 @@ defmodule Tango.DevFailed do
     %{exception | message: message(exception)}
   end
 
+  @doc "Build a DevFailed wrapping a single `:ERR`-severity `DevError` — the common case."
+  @spec error(binary(), binary(), binary()) :: t()
+  def error(reason, desc, origin) do
+    new([%Tango.DevError{reason: reason, severity: :ERR, desc: desc, origin: origin}])
+  end
+
   @impl Exception
   def message(%__MODULE__{errors: []}), do: "Tango DevFailed"
 

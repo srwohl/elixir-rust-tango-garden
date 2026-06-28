@@ -220,6 +220,54 @@ or `use Phoenix.Channel` — while the existing callbacks (`read_attribute/2`,
 `command_inout/3`, `attributes/1`, …) stay exactly as they are. `Tango.TangoTest`
 becomes the reference device written in this idiom.
 
+## Callback, Hardware, And Cache Boundary
+
+The Tango runtime can own protocol fidelity, lifecycle, polling topology, event
+fan-out, and backpressure, but it **cannot know how a device talks to hardware**.
+At some point every real device crosses into user-defined code: `read_attribute`,
+`write_attribute`, `command_inout`, and the same read path when a poller samples
+an attribute. That boundary must be explicit.
+
+The rule: **device callbacks are the semantic boundary, not necessarily the I/O
+boundary**. A simple simulated or in-memory device can read directly from its
+state. A real hardware-backed device should usually put slow or failure-prone I/O
+behind a resource-specific worker, `Task.Supervisor`, port, NIF wrapper, GenServer,
+or cache process. The Tango device process owns the Tango object state and
+serialization semantics; a hardware worker owns the blocking I/O.
+
+This matters most for polling. A polled attribute may call exactly the same user
+read function that a client call does, but a slow hardware read must not be able
+to consume the entire polling/event path for the device server. BEAM gives us the
+right tools, so B4 should make the following semantics first-class:
+
+- **bounded execution:** user reads/writes can run under explicit timeouts and
+  supervised tasks/workers, with bounded concurrency per device or per hardware
+  resource;
+- **no unbounded overlap:** if a poll tick arrives while the previous hardware
+  read for that same object is still in flight, the poller should skip, coalesce,
+  or mark the cycle late rather than pile up work forever;
+- **cache-aware reads:** a device may maintain a hardware cache updated by its own
+  sampler, and `read_attribute` / pollers may return the latest cached value when
+  that is the right semantic choice for the device;
+- **quality and error semantics:** stale, timed-out, or failed reads should become
+  `ATTR_INVALID`/`DevFailed`/error events with useful origin strings, not hung
+  device processes;
+- **observable pressure:** callback latency, queue depth, skipped polls, stale
+  age, timeout counts, and publish queue size are telemetry, not hidden details.
+
+So the architecture has three legitimate read modes, and device authors choose
+which one matches their hardware:
+
+| mode | shape | when it fits |
+|------|-------|--------------|
+| direct | callback reads state/hardware synchronously | fast, deterministic, local state or very cheap I/O |
+| isolated fresh read | callback delegates to bounded worker/task and waits with timeout | hardware read is needed now, but must be isolated and timed |
+| cached read | separate sampler updates cache; callback/poller returns latest value + quality/staleness | hardware is slow, bursty, shared, rate-limited, or should be polled user-side |
+
+This is not a compromise on Tango fidelity. cppTango also separates polling
+threads, device monitors, and event suppliers; we are making those responsibilities
+visible in OTP terms instead of hiding them inside a thread pool.
+
 ## Fidelity discipline (non-negotiable)
 
 This is a topology rebuild, **not** a protocol change. The guardrails:
@@ -256,10 +304,28 @@ This is a topology rebuild, **not** a protocol change. The guardrails:
 - **B3 — events off the call path:** `EventBus` (PubSub/Registry) + a `Poller`
   per polled attribute + a `ZmqBridge`; heartbeat as its own process. Re-validate
   the live ZMQ event round-trip from phase 07.
-- **B4 — backpressure pipeline:** the poll→detect→publish path as `GenStage`/
-  `Flow`, with HWM/rate semantics faithful to cppTango's event supplier.
-- **B5 — lifecycle + observability:** `use Tango.Device` ergonomics, `:telemetry`
-  on dispatch, dashboard, explicit `Init`/restart semantics.
+- **B4 — backpressure pipeline:** the poller owns a bounded per-attribute read
+  lane: a slow `read_attribute` runs outside the poller process, overlapping ticks
+  are skipped/coalesced, timeouts become Tango poll errors, and late replies are
+  observed instead of published as stale changes. This milestone also defines the
+  user-callback/hardware isolation rules above: bounded callback execution,
+  stale-cache semantics, and telemetry/status for slow hardware. The shared event
+  supplier is still the right place for `GenStage`/`Flow` HWM/rate semantics once
+  multiple event-channel consumers need downstream demand.
+- **B5 — lifecycle + observability — DONE.** `[:tango, :dispatch]` spans at the
+  single router funnel; `use Tango.Device` injecting overridable defaults for the
+  optional callbacks + static-introspection caching (`introspection: :static` by
+  default — folds in finding #9, so a device declares only `init`/`name`/`dev_state`);
+  explicit `Init` as an *in-place* re-init (re-runs `mod.init/1` in the holder,
+  keeping the pid / Registry entry / subscriptions — cppTango's reconnect-free Init;
+  the supervised restart stays the crash path); and the observability dashboard
+  delivered as a **sidecar**, not a spine change — a `:tango_ex` OTP application owns
+  a process-global `Tango.Instances` registry every `Tango.Server` joins at boot;
+  `Tango.Observe` turns that into a live, non-perturbing read model (devices +
+  pollers across all instances, mailbox length as the free load metric); and the
+  *opt-in* `Tango.Dashboard` mounts Phoenix.LiveDashboard (on Bandit/ThousandIsland)
+  with a custom Tango page + `Telemetry.Metrics` over the dispatch spans, binding a
+  port only when started so the wire-neutral core never depends on a web framework.
 - **B6 — distribution / HA:** `Horde`/`pg` registry, relocatable devices, a
   multi-node device server — the capability omniORB cannot offer.
 - **B7 — a real second wire (proof at scale):** a `Grpc` or `Quic` adapter behind
