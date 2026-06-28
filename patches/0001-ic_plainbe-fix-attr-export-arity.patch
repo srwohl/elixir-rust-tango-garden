@@ -1,0 +1,15 @@
+diff --git a/lib/ic/src/ic_plainbe.erl b/lib/ic/src/ic_plainbe.erl
+index 6875c13..4e86f02 100644
+--- a/lib/ic/src/ic_plainbe.erl
++++ b/lib/ic/src/ic_plainbe.erl
+@@ -182,8 +182,8 @@ exp3(_G, _N, A, Acc)  when is_record(A, attr) ->
+     lists:foldr(fun(Id, Acc2) ->
+ 			{Get, Set} = mk_attr_func_names([], get_id(Id)),
+ 			case A#attr.readonly of
+-			    {readonly, _} -> [{Get, 1} | Acc2];
+-			    _ ->             [{Get, 1}, {Set, 2} | Acc2]
++			    {readonly, _} -> [{Get, 0} | Acc2];
++			    _ ->             [{Get, 0}, {Set, 1} | Acc2]
+ 			end end, Acc, ic_forms:get_idlist(A));
+ 
+ exp3(_G, _N, _X, Acc) -> Acc.

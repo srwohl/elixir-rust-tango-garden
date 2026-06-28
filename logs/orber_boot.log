@@ -1,0 +1,24 @@
+OTP 26
+
+== [1] ic:gen CosNaming COSS IDL ==
+Erlang IDL compiler version corba-5.2.2
+  gen cos_naming_ext.idl ok
+Erlang IDL compiler version corba-5.2.2
+  gen cos_naming.idl ok
+
+== [1b] ic:gen orber core IDL ==
+Erlang IDL compiler version corba-5.2.2
+  gen /work/vendor/corba/lib/ic/include/erlang.idl ok
+Erlang IDL compiler version corba-5.2.2
+  gen CORBA.idl ok
+Erlang IDL compiler version corba-5.2.2
+  gen OrberIFR.idl ok
+
+== [2] compile orber ==
+  orber compile: ok=99 fail=0
+
+== [3] boot orber ==
+  ORBER STARTED ok
+  iiop_port = 4001
+  domain    = "ORBER"
+  giop ver  = {1,1}

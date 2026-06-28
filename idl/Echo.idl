@@ -1,0 +1,6 @@
+// Minimal interop probe: omniORB client -> Erlang orber server.
+module DemoEcho {
+  interface Echo {
+    string echoString(in string mesg);
+  };
+};

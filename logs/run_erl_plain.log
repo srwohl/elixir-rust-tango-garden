@@ -1,0 +1,33 @@
+# patch already applied: 0001-ic_plainbe-fix-attr-export-arity.patch
+# image=erlang:26 backend=erl_plain idl=vendor/tango-idl/include/tango.idl out=generated/erl_plain
+== OTP release: 26  (erts 14.2.5.15) ==
+
+== [1] yecc:file(vendor/corba/lib/ic/src/icparse.yrl) ==
+  parser generated -> vendor/corba/lib/ic/src/icparse.erl
+
+== [2] compile ic modules (erlc-equivalent) ==
+  compiled 38 modules, 0 failed
+
+== [3] ic:gen(vendor/tango-idl/include/tango.idl, [{be,erl_plain},{outdir,generated/erl_plain}]) ==
+Erlang IDL compiler version corba-5.2.2
+
+== ic:gen RESULT: ok ==
+== generated 18 files ==
+    Tango.hrl
+    Tango_Device.erl
+    Tango_Device.hrl
+    Tango_Device_2.erl
+    Tango_Device_2.hrl
+    Tango_Device_3.erl
+    Tango_Device_3.hrl
+    Tango_Device_4.erl
+    Tango_Device_4.hrl
+    Tango_Device_5.erl
+    Tango_Device_5.hrl
+    Tango_Device_6.erl
+    Tango_Device_6.hrl
+    Tango_Device_7.erl
+    Tango_Device_7.hrl
+    Tango_JavaUUID.erl
+    oe_tango.erl
+    oe_tango.hrl
