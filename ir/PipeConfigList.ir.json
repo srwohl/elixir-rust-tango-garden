@@ -1,0 +1,99 @@
+{
+  "element": {
+    "fields": [
+      {
+        "name": "name",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      },
+      {
+        "name": "description",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      },
+      {
+        "name": "label",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      },
+      {
+        "name": "level",
+        "type": {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "OPERATOR",
+              "value": 0
+            },
+            {
+              "name": "EXPERT",
+              "value": 1
+            },
+            {
+              "name": "DL_UNKNOWN",
+              "value": 2
+            }
+          ],
+          "name": "DispLevel",
+          "repo_id": "IDL:Tango/DispLevel:1.0"
+        }
+      },
+      {
+        "name": "writable",
+        "type": {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "PIPE_READ",
+              "value": 0
+            },
+            {
+              "name": "PIPE_READ_WRITE",
+              "value": 1
+            },
+            {
+              "name": "PIPE_WT_UNKNOWN",
+              "value": 2
+            }
+          ],
+          "name": "PipeWriteType",
+          "repo_id": "IDL:Tango/PipeWriteType:1.0"
+        }
+      },
+      {
+        "name": "extensions",
+        "type": {
+          "element": {
+            "idl_bound": null,
+            "kind": "string",
+            "profile_bound": null
+          },
+          "idl_bound": null,
+          "kind": "sequence",
+          "profile_bound": null
+        }
+      }
+    ],
+    "kind": "struct",
+    "name": "PipeConfig",
+    "repo_id": "IDL:Tango/PipeConfig:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_PipeConfigList"
+  },
+  "version": null
+}

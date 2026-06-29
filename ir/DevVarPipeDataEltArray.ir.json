@@ -1,0 +1,16 @@
+{
+  "element": {
+    "kind": "recursive_ref",
+    "name": "DevPipeDataElt",
+    "repo_id": "IDL:Tango/DevPipeDataElt:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevVarPipeDataEltArray"
+  },
+  "version": null
+}

@@ -1,0 +1,54 @@
+{
+  "fields": [
+    {
+      "name": "version",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "ctr",
+      "type": {
+        "kind": "primitive",
+        "name": "ulong"
+      }
+    },
+    {
+      "name": "method_name",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "oid",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "call_is_except",
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "ZmqCallInfo",
+  "repo_id": "IDL:Tango/ZmqCallInfo:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_ZmqCallInfo"
+  },
+  "version": null
+}

@@ -1,0 +1,32 @@
+{
+  "element": {
+    "fields": [
+      {
+        "name": "dim_x",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      },
+      {
+        "name": "dim_y",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      }
+    ],
+    "kind": "struct",
+    "name": "AttributeDim",
+    "repo_id": "IDL:Tango/AttributeDim:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_AttributeDimList"
+  },
+  "version": null
+}

@@ -1,0 +1,32 @@
+{
+  "fields": [
+    {
+      "name": "MainClass",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "uuid",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "ulonglong"
+        },
+        "kind": "array",
+        "length": 2
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "JavaClntIdent",
+  "repo_id": "IDL:Tango/JavaClntIdent:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_JavaClntIdent"
+  },
+  "version": null
+}

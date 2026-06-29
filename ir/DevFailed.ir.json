@@ -1,0 +1,74 @@
+{
+  "fields": [
+    {
+      "name": "errors",
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "reason",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "severity",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "WARN",
+                    "value": 0
+                  },
+                  {
+                    "name": "ERR",
+                    "value": 1
+                  },
+                  {
+                    "name": "PANIC",
+                    "value": 2
+                  }
+                ],
+                "name": "ErrSeverity",
+                "repo_id": "IDL:Tango/ErrSeverity:1.0"
+              }
+            },
+            {
+              "name": "desc",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "origin",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "DevError",
+          "repo_id": "IDL:Tango/DevError:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "exception",
+  "name": "DevFailed",
+  "repo_id": "IDL:Tango/DevFailed:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevFailed"
+  },
+  "version": null
+}

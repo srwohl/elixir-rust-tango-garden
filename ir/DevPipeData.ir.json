@@ -1,0 +1,83 @@
+{
+  "fields": [
+    {
+      "name": "name",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "time",
+      "type": {
+        "fields": [
+          {
+            "name": "tv_sec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          },
+          {
+            "name": "tv_usec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          },
+          {
+            "name": "tv_nsec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "TimeVal",
+        "repo_id": "IDL:Tango/TimeVal:1.0"
+      }
+    },
+    {
+      "name": "data_blob",
+      "type": {
+        "fields": [
+          {
+            "name": "name",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "blob_data",
+            "type": {
+              "element": {
+                "kind": "recursive_ref",
+                "name": "DevPipeDataElt",
+                "repo_id": "IDL:Tango/DevPipeDataElt:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "DevPipeBlob",
+        "repo_id": "IDL:Tango/DevPipeBlob:1.0"
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevPipeData",
+  "repo_id": "IDL:Tango/DevPipeData:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevPipeData"
+  },
+  "version": null
+}

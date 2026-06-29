@@ -1,0 +1,27 @@
+{
+  "fields": [
+    {
+      "name": "start",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "nb_elt",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "EltInArray",
+  "repo_id": "IDL:Tango/EltInArray:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_EltInArray"
+  },
+  "version": null
+}

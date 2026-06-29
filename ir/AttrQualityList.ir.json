@@ -1,0 +1,38 @@
+{
+  "element": {
+    "kind": "enum",
+    "members": [
+      {
+        "name": "ATTR_VALID",
+        "value": 0
+      },
+      {
+        "name": "ATTR_INVALID",
+        "value": 1
+      },
+      {
+        "name": "ATTR_ALARM",
+        "value": 2
+      },
+      {
+        "name": "ATTR_CHANGING",
+        "value": 3
+      },
+      {
+        "name": "ATTR_WARNING",
+        "value": 4
+      }
+    ],
+    "name": "AttrQuality",
+    "repo_id": "IDL:Tango/AttrQuality:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_AttrQualityList"
+  },
+  "version": null
+}

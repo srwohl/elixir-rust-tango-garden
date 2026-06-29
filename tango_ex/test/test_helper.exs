@@ -1,4 +1,8 @@
 # `:live_db` tests need a real Tango Database (localhost:10000) reachable from the
 # test VM (run with `DOCKER_NET=host ./scripts/mix.sh test --include live_db`); the
 # default suite stays hermetic.
+# Put the ic-generated CORBA typecodes (repo-root generated/erl_corba) on the
+# code path so the IR round-trip golden test can call Tango_<Type>.tc/0.
+Code.append_path(Path.expand("../../generated/erl_corba", __DIR__))
+
 ExUnit.start(exclude: [:live_db])

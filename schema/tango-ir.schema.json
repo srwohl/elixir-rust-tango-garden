@@ -1,0 +1,233 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tango-elixir/schema/tango-ir.schema.json",
+  "title": "Tango IR (language-neutral type schema)",
+  "description": "Step-0 lock for the Tango interop kit. A normalized, host-free encoding of the IDL type schema (layer 2) AND the operation/interface layer, derived from ic-generated CORBA TypeCodes and enriched with the accreted facts the IDL cannot express (version dispatch, profile bounds). The portable contract: any generator host (Rust/Go/Elixir/...) consumes THIS, not the IDL.",
+  "oneOf": [
+    { "$ref": "#/$defs/node" },
+    { "$ref": "#/$defs/interface" }
+  ],
+
+  "$defs": {
+
+    "interface": {
+      "description": "A Tango Device interface (operation surface). NORMALIZED: lists only the operations this interface introduces; inherited operations are reached via `inherits` (the parent interface name, resolve-by-id like recursive_ref). Reconstruct a version's full callable surface by unioning it with its inherits chain — this is the IDL's interface-inheritance encoding of Tango's _3.._7 version dispatch.",
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "inherits", "operations"],
+      "properties": {
+        "kind": { "const": "interface" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "inherits": {
+          "description": "parent interface name (e.g. \"Device_4\"), or null for the base Device interface.",
+          "oneOf": [{ "type": "null" }, { "type": "string" }]
+        },
+        "operations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/operation" }
+        }
+      }
+    },
+
+    "operation": {
+      "description": "A CORBA/Tango operation signature. Parameters are POSITIONAL (the ic typecode carries no parameter names). `out_args` is the IDL out/inout parameter list — empty for every Tango op (Tango uses return values). NB: the `raises(DevFailed)` declaration is NOT present in the ic typecode and is intentionally absent from the IR; it is an accreted fact for the enrichment seam. CORBA `any` (command_inout argin/argout) and `void` returns appear as primitive nodes.",
+      "type": "object",
+      "required": ["name", "return", "in_args", "out_args"],
+      "properties": {
+        "name": { "type": "string" },
+        "return": { "$ref": "#/$defs/node" },
+        "in_args": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "out_args": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        { "$ref": "#/$defs/union" },
+        { "$ref": "#/$defs/enum" },
+        { "$ref": "#/$defs/struct" },
+        { "$ref": "#/$defs/exception" },
+        { "$ref": "#/$defs/sequence" },
+        { "$ref": "#/$defs/string" },
+        { "$ref": "#/$defs/array" },
+        { "$ref": "#/$defs/alias" },
+        { "$ref": "#/$defs/objref" },
+        { "$ref": "#/$defs/recursive_ref" },
+        { "$ref": "#/$defs/primitive" }
+      ]
+    },
+
+    "bound": {
+      "description": "null == unbounded; a positive integer == capacity cap.",
+      "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1 }]
+    },
+
+    "union": {
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "discriminant", "default_case", "cases"],
+      "properties": {
+        "kind": { "const": "union" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "discriminant": { "$ref": "#/$defs/node" },
+        "default_case": {
+          "description": "index of the default case, or null when there is none.",
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }]
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "label_value", "field", "type"],
+            "properties": {
+              "label": { "type": "string" },
+              "label_value": {
+                "description": "the discriminant value as an INTEGER, resolved at IR-build time so no consumer infers it from member order.",
+                "type": "integer"
+              },
+              "field": { "type": "string" },
+              "type": { "$ref": "#/$defs/node" }
+            }
+          }
+        }
+      }
+    },
+
+    "enum": {
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "members"],
+      "properties": {
+        "kind": { "const": "enum" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "properties": {
+              "name": { "type": "string" },
+              "value": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+
+    "struct": {
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "fields"],
+      "properties": {
+        "kind": { "const": "struct" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "$ref": "#/$defs/node" }
+            }
+          }
+        }
+      }
+    },
+
+    "exception": {
+      "description": "A CORBA exception (tk_except) — same field shape as a struct. DevFailed / MultiDevFailed.",
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "fields"],
+      "properties": {
+        "kind": { "const": "exception" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "$ref": "#/$defs/node" }
+            }
+          }
+        }
+      }
+    },
+
+    "sequence": {
+      "type": "object",
+      "required": ["kind", "element", "idl_bound", "profile_bound"],
+      "properties": {
+        "kind": { "const": "sequence" },
+        "element": { "$ref": "#/$defs/node" },
+        "idl_bound": { "$ref": "#/$defs/bound" },
+        "profile_bound": { "$ref": "#/$defs/bound" }
+      }
+    },
+
+    "string": {
+      "type": "object",
+      "required": ["kind", "idl_bound", "profile_bound"],
+      "properties": {
+        "kind": { "enum": ["string", "wstring"] },
+        "idl_bound": { "$ref": "#/$defs/bound" },
+        "profile_bound": { "$ref": "#/$defs/bound" }
+      }
+    },
+
+    "array": {
+      "type": "object",
+      "required": ["kind", "element", "length"],
+      "properties": {
+        "kind": { "const": "array" },
+        "element": { "$ref": "#/$defs/node" },
+        "length": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "alias": {
+      "type": "object",
+      "required": ["kind", "repo_id", "name", "aliased"],
+      "properties": {
+        "kind": { "const": "alias" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" },
+        "aliased": { "$ref": "#/$defs/node" }
+      }
+    },
+
+    "objref": {
+      "type": "object",
+      "required": ["kind", "repo_id", "name"],
+      "properties": {
+        "kind": { "const": "objref" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+
+    "recursive_ref": {
+      "description": "A self-referential occurrence of an enclosing type (CORBA tk_recursive). Resolved by repo_id against the enclosing definition.",
+      "type": "object",
+      "required": ["kind", "repo_id", "name"],
+      "properties": {
+        "kind": { "const": "recursive_ref" },
+        "repo_id": { "type": "string" },
+        "name": { "type": "string" }
+      }
+    },
+
+    "primitive": {
+      "type": "object",
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "const": "primitive" },
+        "name": { "type": "string" }
+      }
+    }
+  }
+}

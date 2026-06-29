@@ -1,0 +1,58 @@
+{
+  "fields": [
+    {
+      "name": "cmd_name",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "cmd_tag",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "in_type",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "out_type",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "in_type_desc",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "out_type_desc",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevCmdInfo",
+  "repo_id": "IDL:Tango/DevCmdInfo:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevCmdInfo"
+  },
+  "version": null
+}

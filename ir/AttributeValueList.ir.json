@@ -1,0 +1,108 @@
+{
+  "element": {
+    "fields": [
+      {
+        "name": "value",
+        "type": {
+          "kind": "primitive",
+          "name": "any"
+        }
+      },
+      {
+        "name": "quality",
+        "type": {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "ATTR_VALID",
+              "value": 0
+            },
+            {
+              "name": "ATTR_INVALID",
+              "value": 1
+            },
+            {
+              "name": "ATTR_ALARM",
+              "value": 2
+            },
+            {
+              "name": "ATTR_CHANGING",
+              "value": 3
+            },
+            {
+              "name": "ATTR_WARNING",
+              "value": 4
+            }
+          ],
+          "name": "AttrQuality",
+          "repo_id": "IDL:Tango/AttrQuality:1.0"
+        }
+      },
+      {
+        "name": "time",
+        "type": {
+          "fields": [
+            {
+              "name": "tv_sec",
+              "type": {
+                "kind": "primitive",
+                "name": "long"
+              }
+            },
+            {
+              "name": "tv_usec",
+              "type": {
+                "kind": "primitive",
+                "name": "long"
+              }
+            },
+            {
+              "name": "tv_nsec",
+              "type": {
+                "kind": "primitive",
+                "name": "long"
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "TimeVal",
+          "repo_id": "IDL:Tango/TimeVal:1.0"
+        }
+      },
+      {
+        "name": "name",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      },
+      {
+        "name": "dim_x",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      },
+      {
+        "name": "dim_y",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      }
+    ],
+    "kind": "struct",
+    "name": "AttributeValue",
+    "repo_id": "IDL:Tango/AttributeValue:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_AttributeValueList"
+  },
+  "version": null
+}

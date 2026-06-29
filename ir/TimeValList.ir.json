@@ -1,0 +1,39 @@
+{
+  "element": {
+    "fields": [
+      {
+        "name": "tv_sec",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      },
+      {
+        "name": "tv_usec",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      },
+      {
+        "name": "tv_nsec",
+        "type": {
+          "kind": "primitive",
+          "name": "long"
+        }
+      }
+    ],
+    "kind": "struct",
+    "name": "TimeVal",
+    "repo_id": "IDL:Tango/TimeVal:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_TimeValList"
+  },
+  "version": null
+}

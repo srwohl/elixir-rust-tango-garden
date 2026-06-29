@@ -1,0 +1,14 @@
+{
+  "element": {
+    "kind": "primitive",
+    "name": "ulonglong"
+  },
+  "ir_version": "0",
+  "kind": "array",
+  "length": 2,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_JavaUUID"
+  },
+  "version": null
+}

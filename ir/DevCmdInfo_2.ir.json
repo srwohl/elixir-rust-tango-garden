@@ -1,0 +1,80 @@
+{
+  "fields": [
+    {
+      "name": "cmd_name",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "level",
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "OPERATOR",
+            "value": 0
+          },
+          {
+            "name": "EXPERT",
+            "value": 1
+          },
+          {
+            "name": "DL_UNKNOWN",
+            "value": 2
+          }
+        ],
+        "name": "DispLevel",
+        "repo_id": "IDL:Tango/DispLevel:1.0"
+      }
+    },
+    {
+      "name": "cmd_tag",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "in_type",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "out_type",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "in_type_desc",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "out_type_desc",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevCmdInfo_2",
+  "repo_id": "IDL:Tango/DevCmdInfo_2:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevCmdInfo_2"
+  },
+  "version": null
+}

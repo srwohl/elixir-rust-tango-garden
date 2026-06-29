@@ -1,0 +1,38 @@
+{
+  "fields": [
+    {
+      "name": "lvalue",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "long"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "svalue",
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevVarLongStringArray",
+  "repo_id": "IDL:Tango/DevVarLongStringArray:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevVarLongStringArray"
+  },
+  "version": null
+}

@@ -1,0 +1,29 @@
+{
+  "fields": [
+    {
+      "name": "trace_parent",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "trace_state",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "W3CTraceContextV0",
+  "repo_id": "IDL:Tango/W3CTraceContextV0:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_W3CTraceContextV0"
+  },
+  "version": null
+}

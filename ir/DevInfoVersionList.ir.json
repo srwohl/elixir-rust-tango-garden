@@ -1,0 +1,34 @@
+{
+  "element": {
+    "fields": [
+      {
+        "name": "key",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      },
+      {
+        "name": "value",
+        "type": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        }
+      }
+    ],
+    "kind": "struct",
+    "name": "DevInfoVersion",
+    "repo_id": "IDL:Tango/DevInfoVersion:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevInfoVersionList"
+  },
+  "version": null
+}

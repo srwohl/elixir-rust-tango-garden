@@ -1,0 +1,119 @@
+{
+  "fields": [
+    {
+      "name": "time",
+      "type": {
+        "fields": [
+          {
+            "name": "tv_sec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          },
+          {
+            "name": "tv_usec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          },
+          {
+            "name": "tv_nsec",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "TimeVal",
+        "repo_id": "IDL:Tango/TimeVal:1.0"
+      }
+    },
+    {
+      "name": "cmd_failed",
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    },
+    {
+      "name": "value",
+      "type": {
+        "kind": "primitive",
+        "name": "any"
+      }
+    },
+    {
+      "name": "errors",
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "reason",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "severity",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "WARN",
+                    "value": 0
+                  },
+                  {
+                    "name": "ERR",
+                    "value": 1
+                  },
+                  {
+                    "name": "PANIC",
+                    "value": 2
+                  }
+                ],
+                "name": "ErrSeverity",
+                "repo_id": "IDL:Tango/ErrSeverity:1.0"
+              }
+            },
+            {
+              "name": "desc",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "origin",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "DevError",
+          "repo_id": "IDL:Tango/DevError:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevCmdHistory",
+  "repo_id": "IDL:Tango/DevCmdHistory:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevCmdHistory"
+  },
+  "version": null
+}

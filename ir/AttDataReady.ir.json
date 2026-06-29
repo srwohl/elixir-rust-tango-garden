@@ -1,0 +1,35 @@
+{
+  "fields": [
+    {
+      "name": "name",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "data_type",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "ctr",
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "AttDataReady",
+  "repo_id": "IDL:Tango/AttDataReady:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_AttDataReady"
+  },
+  "version": null
+}

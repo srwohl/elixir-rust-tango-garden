@@ -1,0 +1,33 @@
+{
+  "fields": [
+    {
+      "name": "encoded_format",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "encoded_data",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevEncoded",
+  "repo_id": "IDL:Tango/DevEncoded:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevEncoded"
+  },
+  "version": null
+}

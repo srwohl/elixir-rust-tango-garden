@@ -1,0 +1,38 @@
+{
+  "fields": [
+    {
+      "name": "dvalue",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "double"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "svalue",
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "DevVarDoubleStringArray",
+  "repo_id": "IDL:Tango/DevVarDoubleStringArray:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevVarDoubleStringArray"
+  },
+  "version": null
+}

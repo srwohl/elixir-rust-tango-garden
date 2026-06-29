@@ -1,0 +1,4800 @@
+{
+  "inherits": "Device_3",
+  "ir_version": "0",
+  "kind": "interface",
+  "name": "Device_4",
+  "operations": [
+    {
+      "in_args": [
+        {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        {
+          "kind": "primitive",
+          "name": "any"
+        },
+        {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "DEV",
+              "value": 0
+            },
+            {
+              "name": "CACHE",
+              "value": 1
+            },
+            {
+              "name": "CACHE_DEV",
+              "value": 2
+            }
+          ],
+          "name": "DevSource",
+          "repo_id": "IDL:Tango/DevSource:1.0"
+        },
+        {
+          "cases": [
+            {
+              "field": "cpp_clnt",
+              "label": "CPP",
+              "label_value": 0,
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "field": "java_clnt",
+              "label": "JAVA",
+              "label_value": 1,
+              "type": {
+                "fields": [
+                  {
+                    "name": "MainClass",
+                    "type": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "name": "uuid",
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "kind": "array",
+                      "length": 2
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent",
+                "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+              }
+            },
+            {
+              "field": "cpp_clnt_6",
+              "label": "CPP_6",
+              "label_value": 2,
+              "type": {
+                "fields": [
+                  {
+                    "name": "cpp_clnt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "ulong"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "CppClntIdent_6",
+                "repo_id": "IDL:Tango/CppClntIdent_6:1.0"
+              }
+            },
+            {
+              "field": "java_clnt_6",
+              "label": "JAVA_6",
+              "label_value": 3,
+              "type": {
+                "fields": [
+                  {
+                    "name": "java_clnt",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "MainClass",
+                          "type": {
+                            "idl_bound": null,
+                            "kind": "string",
+                            "profile_bound": null
+                          }
+                        },
+                        {
+                          "name": "uuid",
+                          "type": {
+                            "element": {
+                              "kind": "primitive",
+                              "name": "ulonglong"
+                            },
+                            "kind": "array",
+                            "length": 2
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "name": "JavaClntIdent",
+                      "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent_6",
+                "repo_id": "IDL:Tango/JavaClntIdent_6:1.0"
+              }
+            }
+          ],
+          "default_case": null,
+          "discriminant": {
+            "kind": "enum",
+            "members": [
+              {
+                "name": "CPP",
+                "value": 0
+              },
+              {
+                "name": "JAVA",
+                "value": 1
+              },
+              {
+                "name": "CPP_6",
+                "value": 2
+              },
+              {
+                "name": "JAVA_6",
+                "value": 3
+              }
+            ],
+            "name": "LockerLanguage",
+            "repo_id": "IDL:Tango/LockerLanguage:1.0"
+          },
+          "kind": "union",
+          "name": "ClntIdent",
+          "repo_id": "IDL:Tango/ClntIdent:1.0"
+        }
+      ],
+      "name": "command_inout_4",
+      "out_args": [],
+      "return": {
+        "kind": "primitive",
+        "name": "any"
+      }
+    },
+    {
+      "in_args": [
+        {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        {
+          "kind": "primitive",
+          "name": "long"
+        }
+      ],
+      "name": "command_inout_history_4",
+      "out_args": [],
+      "return": {
+        "fields": [
+          {
+            "name": "dates",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "tv_sec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_usec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_nsec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "TimeVal",
+                "repo_id": "IDL:Tango/TimeVal:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "value",
+            "type": {
+              "kind": "primitive",
+              "name": "any"
+            }
+          },
+          {
+            "name": "dims",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "dims_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "errors",
+            "type": {
+              "element": {
+                "element": {
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "severity",
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "WARN",
+                            "value": 0
+                          },
+                          {
+                            "name": "ERR",
+                            "value": 1
+                          },
+                          {
+                            "name": "PANIC",
+                            "value": 2
+                          }
+                        ],
+                        "name": "ErrSeverity",
+                        "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                      }
+                    },
+                    {
+                      "name": "desc",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "origin",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "DevError",
+                  "repo_id": "IDL:Tango/DevError:1.0"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "errors_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "cmd_type",
+            "type": {
+              "kind": "primitive",
+              "name": "long"
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "DevCmdHistory_4",
+        "repo_id": "IDL:Tango/DevCmdHistory_4:1.0"
+      }
+    },
+    {
+      "in_args": [
+        {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        {
+          "kind": "primitive",
+          "name": "long"
+        }
+      ],
+      "name": "read_attribute_history_4",
+      "out_args": [],
+      "return": {
+        "fields": [
+          {
+            "name": "name",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "dates",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "tv_sec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_usec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_nsec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "TimeVal",
+                "repo_id": "IDL:Tango/TimeVal:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "value",
+            "type": {
+              "kind": "primitive",
+              "name": "any"
+            }
+          },
+          {
+            "name": "quals",
+            "type": {
+              "element": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "ATTR_VALID",
+                    "value": 0
+                  },
+                  {
+                    "name": "ATTR_INVALID",
+                    "value": 1
+                  },
+                  {
+                    "name": "ATTR_ALARM",
+                    "value": 2
+                  },
+                  {
+                    "name": "ATTR_CHANGING",
+                    "value": 3
+                  },
+                  {
+                    "name": "ATTR_WARNING",
+                    "value": 4
+                  }
+                ],
+                "name": "AttrQuality",
+                "repo_id": "IDL:Tango/AttrQuality:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "quals_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "r_dims",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "r_dims_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "w_dims",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "w_dims_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "errors",
+            "type": {
+              "element": {
+                "element": {
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "severity",
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "WARN",
+                            "value": 0
+                          },
+                          {
+                            "name": "ERR",
+                            "value": 1
+                          },
+                          {
+                            "name": "PANIC",
+                            "value": 2
+                          }
+                        ],
+                        "name": "ErrSeverity",
+                        "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                      }
+                    },
+                    {
+                      "name": "desc",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "origin",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "DevError",
+                  "repo_id": "IDL:Tango/DevError:1.0"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "errors_array",
+            "type": {
+              "element": {
+                "fields": [
+                  {
+                    "name": "start",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "nb_elt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "EltInArray",
+                "repo_id": "IDL:Tango/EltInArray:1.0"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "DevAttrHistory_4",
+        "repo_id": "IDL:Tango/DevAttrHistory_4:1.0"
+      }
+    },
+    {
+      "in_args": [
+        {
+          "element": {
+            "idl_bound": null,
+            "kind": "string",
+            "profile_bound": null
+          },
+          "idl_bound": null,
+          "kind": "sequence",
+          "profile_bound": null
+        },
+        {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "DEV",
+              "value": 0
+            },
+            {
+              "name": "CACHE",
+              "value": 1
+            },
+            {
+              "name": "CACHE_DEV",
+              "value": 2
+            }
+          ],
+          "name": "DevSource",
+          "repo_id": "IDL:Tango/DevSource:1.0"
+        },
+        {
+          "cases": [
+            {
+              "field": "cpp_clnt",
+              "label": "CPP",
+              "label_value": 0,
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "field": "java_clnt",
+              "label": "JAVA",
+              "label_value": 1,
+              "type": {
+                "fields": [
+                  {
+                    "name": "MainClass",
+                    "type": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "name": "uuid",
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "kind": "array",
+                      "length": 2
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent",
+                "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+              }
+            },
+            {
+              "field": "cpp_clnt_6",
+              "label": "CPP_6",
+              "label_value": 2,
+              "type": {
+                "fields": [
+                  {
+                    "name": "cpp_clnt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "ulong"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "CppClntIdent_6",
+                "repo_id": "IDL:Tango/CppClntIdent_6:1.0"
+              }
+            },
+            {
+              "field": "java_clnt_6",
+              "label": "JAVA_6",
+              "label_value": 3,
+              "type": {
+                "fields": [
+                  {
+                    "name": "java_clnt",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "MainClass",
+                          "type": {
+                            "idl_bound": null,
+                            "kind": "string",
+                            "profile_bound": null
+                          }
+                        },
+                        {
+                          "name": "uuid",
+                          "type": {
+                            "element": {
+                              "kind": "primitive",
+                              "name": "ulonglong"
+                            },
+                            "kind": "array",
+                            "length": 2
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "name": "JavaClntIdent",
+                      "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent_6",
+                "repo_id": "IDL:Tango/JavaClntIdent_6:1.0"
+              }
+            }
+          ],
+          "default_case": null,
+          "discriminant": {
+            "kind": "enum",
+            "members": [
+              {
+                "name": "CPP",
+                "value": 0
+              },
+              {
+                "name": "JAVA",
+                "value": 1
+              },
+              {
+                "name": "CPP_6",
+                "value": 2
+              },
+              {
+                "name": "JAVA_6",
+                "value": 3
+              }
+            ],
+            "name": "LockerLanguage",
+            "repo_id": "IDL:Tango/LockerLanguage:1.0"
+          },
+          "kind": "union",
+          "name": "ClntIdent",
+          "repo_id": "IDL:Tango/ClntIdent:1.0"
+        }
+      ],
+      "name": "read_attributes_4",
+      "out_args": [],
+      "return": {
+        "element": {
+          "fields": [
+            {
+              "name": "value",
+              "type": {
+                "cases": [
+                  {
+                    "field": "bool_att_value",
+                    "label": "ATT_BOOL",
+                    "label_value": 0,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "boolean"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "short_att_value",
+                    "label": "ATT_SHORT",
+                    "label_value": 1,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "short"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "long_att_value",
+                    "label": "ATT_LONG",
+                    "label_value": 2,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "long"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "long64_att_value",
+                    "label": "ATT_LONG64",
+                    "label_value": 3,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "longlong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "float_att_value",
+                    "label": "ATT_FLOAT",
+                    "label_value": 4,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "float"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "double_att_value",
+                    "label": "ATT_DOUBLE",
+                    "label_value": 5,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "double"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "uchar_att_value",
+                    "label": "ATT_UCHAR",
+                    "label_value": 6,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "octet"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ushort_att_value",
+                    "label": "ATT_USHORT",
+                    "label_value": 7,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ushort"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ulong_att_value",
+                    "label": "ATT_ULONG",
+                    "label_value": 8,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ulong64_att_value",
+                    "label": "ATT_ULONG64",
+                    "label_value": 9,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "string_att_value",
+                    "label": "ATT_STRING",
+                    "label_value": 10,
+                    "type": {
+                      "element": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "state_att_value",
+                    "label": "ATT_STATE",
+                    "label_value": 11,
+                    "type": {
+                      "element": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "ON",
+                            "value": 0
+                          },
+                          {
+                            "name": "OFF",
+                            "value": 1
+                          },
+                          {
+                            "name": "CLOSE",
+                            "value": 2
+                          },
+                          {
+                            "name": "OPEN",
+                            "value": 3
+                          },
+                          {
+                            "name": "INSERT",
+                            "value": 4
+                          },
+                          {
+                            "name": "EXTRACT",
+                            "value": 5
+                          },
+                          {
+                            "name": "MOVING",
+                            "value": 6
+                          },
+                          {
+                            "name": "STANDBY",
+                            "value": 7
+                          },
+                          {
+                            "name": "FAULT",
+                            "value": 8
+                          },
+                          {
+                            "name": "INIT",
+                            "value": 9
+                          },
+                          {
+                            "name": "RUNNING",
+                            "value": 10
+                          },
+                          {
+                            "name": "ALARM",
+                            "value": 11
+                          },
+                          {
+                            "name": "DISABLE",
+                            "value": 12
+                          },
+                          {
+                            "name": "UNKNOWN",
+                            "value": 13
+                          }
+                        ],
+                        "name": "DevState",
+                        "repo_id": "IDL:Tango/DevState:1.0"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "dev_state_att",
+                    "label": "DEVICE_STATE",
+                    "label_value": 12,
+                    "type": {
+                      "kind": "enum",
+                      "members": [
+                        {
+                          "name": "ON",
+                          "value": 0
+                        },
+                        {
+                          "name": "OFF",
+                          "value": 1
+                        },
+                        {
+                          "name": "CLOSE",
+                          "value": 2
+                        },
+                        {
+                          "name": "OPEN",
+                          "value": 3
+                        },
+                        {
+                          "name": "INSERT",
+                          "value": 4
+                        },
+                        {
+                          "name": "EXTRACT",
+                          "value": 5
+                        },
+                        {
+                          "name": "MOVING",
+                          "value": 6
+                        },
+                        {
+                          "name": "STANDBY",
+                          "value": 7
+                        },
+                        {
+                          "name": "FAULT",
+                          "value": 8
+                        },
+                        {
+                          "name": "INIT",
+                          "value": 9
+                        },
+                        {
+                          "name": "RUNNING",
+                          "value": 10
+                        },
+                        {
+                          "name": "ALARM",
+                          "value": 11
+                        },
+                        {
+                          "name": "DISABLE",
+                          "value": 12
+                        },
+                        {
+                          "name": "UNKNOWN",
+                          "value": 13
+                        }
+                      ],
+                      "name": "DevState",
+                      "repo_id": "IDL:Tango/DevState:1.0"
+                    }
+                  },
+                  {
+                    "field": "encoded_att_value",
+                    "label": "ATT_ENCODED",
+                    "label_value": 13,
+                    "type": {
+                      "element": {
+                        "fields": [
+                          {
+                            "name": "encoded_format",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "encoded_data",
+                            "type": {
+                              "element": {
+                                "kind": "primitive",
+                                "name": "octet"
+                              },
+                              "idl_bound": null,
+                              "kind": "sequence",
+                              "profile_bound": null
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "name": "DevEncoded",
+                        "repo_id": "IDL:Tango/DevEncoded:1.0"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "union_no_data",
+                    "label": "ATT_NO_DATA",
+                    "label_value": 14,
+                    "type": {
+                      "kind": "primitive",
+                      "name": "boolean"
+                    }
+                  }
+                ],
+                "default_case": null,
+                "discriminant": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "ATT_BOOL",
+                      "value": 0
+                    },
+                    {
+                      "name": "ATT_SHORT",
+                      "value": 1
+                    },
+                    {
+                      "name": "ATT_LONG",
+                      "value": 2
+                    },
+                    {
+                      "name": "ATT_LONG64",
+                      "value": 3
+                    },
+                    {
+                      "name": "ATT_FLOAT",
+                      "value": 4
+                    },
+                    {
+                      "name": "ATT_DOUBLE",
+                      "value": 5
+                    },
+                    {
+                      "name": "ATT_UCHAR",
+                      "value": 6
+                    },
+                    {
+                      "name": "ATT_USHORT",
+                      "value": 7
+                    },
+                    {
+                      "name": "ATT_ULONG",
+                      "value": 8
+                    },
+                    {
+                      "name": "ATT_ULONG64",
+                      "value": 9
+                    },
+                    {
+                      "name": "ATT_STRING",
+                      "value": 10
+                    },
+                    {
+                      "name": "ATT_STATE",
+                      "value": 11
+                    },
+                    {
+                      "name": "DEVICE_STATE",
+                      "value": 12
+                    },
+                    {
+                      "name": "ATT_ENCODED",
+                      "value": 13
+                    },
+                    {
+                      "name": "ATT_NO_DATA",
+                      "value": 14
+                    }
+                  ],
+                  "name": "AttributeDataType",
+                  "repo_id": "IDL:Tango/AttributeDataType:1.0"
+                },
+                "kind": "union",
+                "name": "AttrValUnion",
+                "repo_id": "IDL:Tango/AttrValUnion:1.0"
+              }
+            },
+            {
+              "name": "quality",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "ATTR_VALID",
+                    "value": 0
+                  },
+                  {
+                    "name": "ATTR_INVALID",
+                    "value": 1
+                  },
+                  {
+                    "name": "ATTR_ALARM",
+                    "value": 2
+                  },
+                  {
+                    "name": "ATTR_CHANGING",
+                    "value": 3
+                  },
+                  {
+                    "name": "ATTR_WARNING",
+                    "value": 4
+                  }
+                ],
+                "name": "AttrQuality",
+                "repo_id": "IDL:Tango/AttrQuality:1.0"
+              }
+            },
+            {
+              "name": "data_format",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "SCALAR",
+                    "value": 0
+                  },
+                  {
+                    "name": "SPECTRUM",
+                    "value": 1
+                  },
+                  {
+                    "name": "IMAGE",
+                    "value": 2
+                  },
+                  {
+                    "name": "FMT_UNKNOWN",
+                    "value": 3
+                  }
+                ],
+                "name": "AttrDataFormat",
+                "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+              }
+            },
+            {
+              "name": "time",
+              "type": {
+                "fields": [
+                  {
+                    "name": "tv_sec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_usec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_nsec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "TimeVal",
+                "repo_id": "IDL:Tango/TimeVal:1.0"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "r_dim",
+              "type": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              }
+            },
+            {
+              "name": "w_dim",
+              "type": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              }
+            },
+            {
+              "name": "err_list",
+              "type": {
+                "element": {
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "severity",
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "WARN",
+                            "value": 0
+                          },
+                          {
+                            "name": "ERR",
+                            "value": 1
+                          },
+                          {
+                            "name": "PANIC",
+                            "value": 2
+                          }
+                        ],
+                        "name": "ErrSeverity",
+                        "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                      }
+                    },
+                    {
+                      "name": "desc",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "origin",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "DevError",
+                  "repo_id": "IDL:Tango/DevError:1.0"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "AttributeValue_4",
+          "repo_id": "IDL:Tango/AttributeValue_4:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "in_args": [
+        {
+          "element": {
+            "fields": [
+              {
+                "name": "name",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "writable",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "READ",
+                      "value": 0
+                    },
+                    {
+                      "name": "READ_WITH_WRITE",
+                      "value": 1
+                    },
+                    {
+                      "name": "WRITE",
+                      "value": 2
+                    },
+                    {
+                      "name": "READ_WRITE",
+                      "value": 3
+                    },
+                    {
+                      "name": "WT_UNKNOWN",
+                      "value": 4
+                    }
+                  ],
+                  "name": "AttrWriteType",
+                  "repo_id": "IDL:Tango/AttrWriteType:1.0"
+                }
+              },
+              {
+                "name": "data_format",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "SCALAR",
+                      "value": 0
+                    },
+                    {
+                      "name": "SPECTRUM",
+                      "value": 1
+                    },
+                    {
+                      "name": "IMAGE",
+                      "value": 2
+                    },
+                    {
+                      "name": "FMT_UNKNOWN",
+                      "value": 3
+                    }
+                  ],
+                  "name": "AttrDataFormat",
+                  "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+                }
+              },
+              {
+                "name": "data_type",
+                "type": {
+                  "kind": "primitive",
+                  "name": "long"
+                }
+              },
+              {
+                "name": "max_dim_x",
+                "type": {
+                  "kind": "primitive",
+                  "name": "long"
+                }
+              },
+              {
+                "name": "max_dim_y",
+                "type": {
+                  "kind": "primitive",
+                  "name": "long"
+                }
+              },
+              {
+                "name": "description",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "label",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "unit",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "standard_unit",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "display_unit",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "format",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "min_value",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "max_value",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "writable_attr_name",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "level",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "OPERATOR",
+                      "value": 0
+                    },
+                    {
+                      "name": "EXPERT",
+                      "value": 1
+                    },
+                    {
+                      "name": "DL_UNKNOWN",
+                      "value": 2
+                    }
+                  ],
+                  "name": "DispLevel",
+                  "repo_id": "IDL:Tango/DispLevel:1.0"
+                }
+              },
+              {
+                "name": "att_alarm",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "min_alarm",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "max_alarm",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "min_warning",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "max_warning",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "delta_t",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "delta_val",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "extensions",
+                      "type": {
+                        "element": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "AttributeAlarm",
+                  "repo_id": "IDL:Tango/AttributeAlarm:1.0"
+                }
+              },
+              {
+                "name": "event_prop",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "ch_event",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "rel_change",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "abs_change",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "extensions",
+                            "type": {
+                              "element": {
+                                "idl_bound": null,
+                                "kind": "string",
+                                "profile_bound": null
+                              },
+                              "idl_bound": null,
+                              "kind": "sequence",
+                              "profile_bound": null
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "name": "ChangeEventProp",
+                        "repo_id": "IDL:Tango/ChangeEventProp:1.0"
+                      }
+                    },
+                    {
+                      "name": "per_event",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "period",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "extensions",
+                            "type": {
+                              "element": {
+                                "idl_bound": null,
+                                "kind": "string",
+                                "profile_bound": null
+                              },
+                              "idl_bound": null,
+                              "kind": "sequence",
+                              "profile_bound": null
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "name": "PeriodicEventProp",
+                        "repo_id": "IDL:Tango/PeriodicEventProp:1.0"
+                      }
+                    },
+                    {
+                      "name": "arch_event",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "rel_change",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "abs_change",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "period",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "extensions",
+                            "type": {
+                              "element": {
+                                "idl_bound": null,
+                                "kind": "string",
+                                "profile_bound": null
+                              },
+                              "idl_bound": null,
+                              "kind": "sequence",
+                              "profile_bound": null
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "name": "ArchiveEventProp",
+                        "repo_id": "IDL:Tango/ArchiveEventProp:1.0"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "EventProperties",
+                  "repo_id": "IDL:Tango/EventProperties:1.0"
+                }
+              },
+              {
+                "name": "extensions",
+                "type": {
+                  "element": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  },
+                  "idl_bound": null,
+                  "kind": "sequence",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "sys_extensions",
+                "type": {
+                  "element": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  },
+                  "idl_bound": null,
+                  "kind": "sequence",
+                  "profile_bound": null
+                }
+              }
+            ],
+            "kind": "struct",
+            "name": "AttributeConfig_3",
+            "repo_id": "IDL:Tango/AttributeConfig_3:1.0"
+          },
+          "idl_bound": null,
+          "kind": "sequence",
+          "profile_bound": null
+        },
+        {
+          "cases": [
+            {
+              "field": "cpp_clnt",
+              "label": "CPP",
+              "label_value": 0,
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "field": "java_clnt",
+              "label": "JAVA",
+              "label_value": 1,
+              "type": {
+                "fields": [
+                  {
+                    "name": "MainClass",
+                    "type": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "name": "uuid",
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "kind": "array",
+                      "length": 2
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent",
+                "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+              }
+            },
+            {
+              "field": "cpp_clnt_6",
+              "label": "CPP_6",
+              "label_value": 2,
+              "type": {
+                "fields": [
+                  {
+                    "name": "cpp_clnt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "ulong"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "CppClntIdent_6",
+                "repo_id": "IDL:Tango/CppClntIdent_6:1.0"
+              }
+            },
+            {
+              "field": "java_clnt_6",
+              "label": "JAVA_6",
+              "label_value": 3,
+              "type": {
+                "fields": [
+                  {
+                    "name": "java_clnt",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "MainClass",
+                          "type": {
+                            "idl_bound": null,
+                            "kind": "string",
+                            "profile_bound": null
+                          }
+                        },
+                        {
+                          "name": "uuid",
+                          "type": {
+                            "element": {
+                              "kind": "primitive",
+                              "name": "ulonglong"
+                            },
+                            "kind": "array",
+                            "length": 2
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "name": "JavaClntIdent",
+                      "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent_6",
+                "repo_id": "IDL:Tango/JavaClntIdent_6:1.0"
+              }
+            }
+          ],
+          "default_case": null,
+          "discriminant": {
+            "kind": "enum",
+            "members": [
+              {
+                "name": "CPP",
+                "value": 0
+              },
+              {
+                "name": "JAVA",
+                "value": 1
+              },
+              {
+                "name": "CPP_6",
+                "value": 2
+              },
+              {
+                "name": "JAVA_6",
+                "value": 3
+              }
+            ],
+            "name": "LockerLanguage",
+            "repo_id": "IDL:Tango/LockerLanguage:1.0"
+          },
+          "kind": "union",
+          "name": "ClntIdent",
+          "repo_id": "IDL:Tango/ClntIdent:1.0"
+        }
+      ],
+      "name": "set_attribute_config_4",
+      "out_args": [],
+      "return": {
+        "kind": "primitive",
+        "name": "void"
+      }
+    },
+    {
+      "in_args": [
+        {
+          "element": {
+            "fields": [
+              {
+                "name": "value",
+                "type": {
+                  "cases": [
+                    {
+                      "field": "bool_att_value",
+                      "label": "ATT_BOOL",
+                      "label_value": 0,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "boolean"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "short_att_value",
+                      "label": "ATT_SHORT",
+                      "label_value": 1,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "short"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "long_att_value",
+                      "label": "ATT_LONG",
+                      "label_value": 2,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "long"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "long64_att_value",
+                      "label": "ATT_LONG64",
+                      "label_value": 3,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "longlong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "float_att_value",
+                      "label": "ATT_FLOAT",
+                      "label_value": 4,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "float"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "double_att_value",
+                      "label": "ATT_DOUBLE",
+                      "label_value": 5,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "double"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "uchar_att_value",
+                      "label": "ATT_UCHAR",
+                      "label_value": 6,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "octet"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ushort_att_value",
+                      "label": "ATT_USHORT",
+                      "label_value": 7,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ushort"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ulong_att_value",
+                      "label": "ATT_ULONG",
+                      "label_value": 8,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ulong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ulong64_att_value",
+                      "label": "ATT_ULONG64",
+                      "label_value": 9,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ulonglong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "string_att_value",
+                      "label": "ATT_STRING",
+                      "label_value": 10,
+                      "type": {
+                        "element": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "state_att_value",
+                      "label": "ATT_STATE",
+                      "label_value": 11,
+                      "type": {
+                        "element": {
+                          "kind": "enum",
+                          "members": [
+                            {
+                              "name": "ON",
+                              "value": 0
+                            },
+                            {
+                              "name": "OFF",
+                              "value": 1
+                            },
+                            {
+                              "name": "CLOSE",
+                              "value": 2
+                            },
+                            {
+                              "name": "OPEN",
+                              "value": 3
+                            },
+                            {
+                              "name": "INSERT",
+                              "value": 4
+                            },
+                            {
+                              "name": "EXTRACT",
+                              "value": 5
+                            },
+                            {
+                              "name": "MOVING",
+                              "value": 6
+                            },
+                            {
+                              "name": "STANDBY",
+                              "value": 7
+                            },
+                            {
+                              "name": "FAULT",
+                              "value": 8
+                            },
+                            {
+                              "name": "INIT",
+                              "value": 9
+                            },
+                            {
+                              "name": "RUNNING",
+                              "value": 10
+                            },
+                            {
+                              "name": "ALARM",
+                              "value": 11
+                            },
+                            {
+                              "name": "DISABLE",
+                              "value": 12
+                            },
+                            {
+                              "name": "UNKNOWN",
+                              "value": 13
+                            }
+                          ],
+                          "name": "DevState",
+                          "repo_id": "IDL:Tango/DevState:1.0"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "dev_state_att",
+                      "label": "DEVICE_STATE",
+                      "label_value": 12,
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "ON",
+                            "value": 0
+                          },
+                          {
+                            "name": "OFF",
+                            "value": 1
+                          },
+                          {
+                            "name": "CLOSE",
+                            "value": 2
+                          },
+                          {
+                            "name": "OPEN",
+                            "value": 3
+                          },
+                          {
+                            "name": "INSERT",
+                            "value": 4
+                          },
+                          {
+                            "name": "EXTRACT",
+                            "value": 5
+                          },
+                          {
+                            "name": "MOVING",
+                            "value": 6
+                          },
+                          {
+                            "name": "STANDBY",
+                            "value": 7
+                          },
+                          {
+                            "name": "FAULT",
+                            "value": 8
+                          },
+                          {
+                            "name": "INIT",
+                            "value": 9
+                          },
+                          {
+                            "name": "RUNNING",
+                            "value": 10
+                          },
+                          {
+                            "name": "ALARM",
+                            "value": 11
+                          },
+                          {
+                            "name": "DISABLE",
+                            "value": 12
+                          },
+                          {
+                            "name": "UNKNOWN",
+                            "value": 13
+                          }
+                        ],
+                        "name": "DevState",
+                        "repo_id": "IDL:Tango/DevState:1.0"
+                      }
+                    },
+                    {
+                      "field": "encoded_att_value",
+                      "label": "ATT_ENCODED",
+                      "label_value": 13,
+                      "type": {
+                        "element": {
+                          "fields": [
+                            {
+                              "name": "encoded_format",
+                              "type": {
+                                "idl_bound": null,
+                                "kind": "string",
+                                "profile_bound": null
+                              }
+                            },
+                            {
+                              "name": "encoded_data",
+                              "type": {
+                                "element": {
+                                  "kind": "primitive",
+                                  "name": "octet"
+                                },
+                                "idl_bound": null,
+                                "kind": "sequence",
+                                "profile_bound": null
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "name": "DevEncoded",
+                          "repo_id": "IDL:Tango/DevEncoded:1.0"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "union_no_data",
+                      "label": "ATT_NO_DATA",
+                      "label_value": 14,
+                      "type": {
+                        "kind": "primitive",
+                        "name": "boolean"
+                      }
+                    }
+                  ],
+                  "default_case": null,
+                  "discriminant": {
+                    "kind": "enum",
+                    "members": [
+                      {
+                        "name": "ATT_BOOL",
+                        "value": 0
+                      },
+                      {
+                        "name": "ATT_SHORT",
+                        "value": 1
+                      },
+                      {
+                        "name": "ATT_LONG",
+                        "value": 2
+                      },
+                      {
+                        "name": "ATT_LONG64",
+                        "value": 3
+                      },
+                      {
+                        "name": "ATT_FLOAT",
+                        "value": 4
+                      },
+                      {
+                        "name": "ATT_DOUBLE",
+                        "value": 5
+                      },
+                      {
+                        "name": "ATT_UCHAR",
+                        "value": 6
+                      },
+                      {
+                        "name": "ATT_USHORT",
+                        "value": 7
+                      },
+                      {
+                        "name": "ATT_ULONG",
+                        "value": 8
+                      },
+                      {
+                        "name": "ATT_ULONG64",
+                        "value": 9
+                      },
+                      {
+                        "name": "ATT_STRING",
+                        "value": 10
+                      },
+                      {
+                        "name": "ATT_STATE",
+                        "value": 11
+                      },
+                      {
+                        "name": "DEVICE_STATE",
+                        "value": 12
+                      },
+                      {
+                        "name": "ATT_ENCODED",
+                        "value": 13
+                      },
+                      {
+                        "name": "ATT_NO_DATA",
+                        "value": 14
+                      }
+                    ],
+                    "name": "AttributeDataType",
+                    "repo_id": "IDL:Tango/AttributeDataType:1.0"
+                  },
+                  "kind": "union",
+                  "name": "AttrValUnion",
+                  "repo_id": "IDL:Tango/AttrValUnion:1.0"
+                }
+              },
+              {
+                "name": "quality",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "ATTR_VALID",
+                      "value": 0
+                    },
+                    {
+                      "name": "ATTR_INVALID",
+                      "value": 1
+                    },
+                    {
+                      "name": "ATTR_ALARM",
+                      "value": 2
+                    },
+                    {
+                      "name": "ATTR_CHANGING",
+                      "value": 3
+                    },
+                    {
+                      "name": "ATTR_WARNING",
+                      "value": 4
+                    }
+                  ],
+                  "name": "AttrQuality",
+                  "repo_id": "IDL:Tango/AttrQuality:1.0"
+                }
+              },
+              {
+                "name": "data_format",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "SCALAR",
+                      "value": 0
+                    },
+                    {
+                      "name": "SPECTRUM",
+                      "value": 1
+                    },
+                    {
+                      "name": "IMAGE",
+                      "value": 2
+                    },
+                    {
+                      "name": "FMT_UNKNOWN",
+                      "value": 3
+                    }
+                  ],
+                  "name": "AttrDataFormat",
+                  "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+                }
+              },
+              {
+                "name": "time",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "tv_sec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "tv_usec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "tv_nsec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "TimeVal",
+                  "repo_id": "IDL:Tango/TimeVal:1.0"
+                }
+              },
+              {
+                "name": "name",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "r_dim",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "dim_x",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "dim_y",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "AttributeDim",
+                  "repo_id": "IDL:Tango/AttributeDim:1.0"
+                }
+              },
+              {
+                "name": "w_dim",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "dim_x",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "dim_y",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "AttributeDim",
+                  "repo_id": "IDL:Tango/AttributeDim:1.0"
+                }
+              },
+              {
+                "name": "err_list",
+                "type": {
+                  "element": {
+                    "fields": [
+                      {
+                        "name": "reason",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      },
+                      {
+                        "name": "severity",
+                        "type": {
+                          "kind": "enum",
+                          "members": [
+                            {
+                              "name": "WARN",
+                              "value": 0
+                            },
+                            {
+                              "name": "ERR",
+                              "value": 1
+                            },
+                            {
+                              "name": "PANIC",
+                              "value": 2
+                            }
+                          ],
+                          "name": "ErrSeverity",
+                          "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                        }
+                      },
+                      {
+                        "name": "desc",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      },
+                      {
+                        "name": "origin",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "name": "DevError",
+                    "repo_id": "IDL:Tango/DevError:1.0"
+                  },
+                  "idl_bound": null,
+                  "kind": "sequence",
+                  "profile_bound": null
+                }
+              }
+            ],
+            "kind": "struct",
+            "name": "AttributeValue_4",
+            "repo_id": "IDL:Tango/AttributeValue_4:1.0"
+          },
+          "idl_bound": null,
+          "kind": "sequence",
+          "profile_bound": null
+        },
+        {
+          "cases": [
+            {
+              "field": "cpp_clnt",
+              "label": "CPP",
+              "label_value": 0,
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "field": "java_clnt",
+              "label": "JAVA",
+              "label_value": 1,
+              "type": {
+                "fields": [
+                  {
+                    "name": "MainClass",
+                    "type": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "name": "uuid",
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "kind": "array",
+                      "length": 2
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent",
+                "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+              }
+            },
+            {
+              "field": "cpp_clnt_6",
+              "label": "CPP_6",
+              "label_value": 2,
+              "type": {
+                "fields": [
+                  {
+                    "name": "cpp_clnt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "ulong"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "CppClntIdent_6",
+                "repo_id": "IDL:Tango/CppClntIdent_6:1.0"
+              }
+            },
+            {
+              "field": "java_clnt_6",
+              "label": "JAVA_6",
+              "label_value": 3,
+              "type": {
+                "fields": [
+                  {
+                    "name": "java_clnt",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "MainClass",
+                          "type": {
+                            "idl_bound": null,
+                            "kind": "string",
+                            "profile_bound": null
+                          }
+                        },
+                        {
+                          "name": "uuid",
+                          "type": {
+                            "element": {
+                              "kind": "primitive",
+                              "name": "ulonglong"
+                            },
+                            "kind": "array",
+                            "length": 2
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "name": "JavaClntIdent",
+                      "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent_6",
+                "repo_id": "IDL:Tango/JavaClntIdent_6:1.0"
+              }
+            }
+          ],
+          "default_case": null,
+          "discriminant": {
+            "kind": "enum",
+            "members": [
+              {
+                "name": "CPP",
+                "value": 0
+              },
+              {
+                "name": "JAVA",
+                "value": 1
+              },
+              {
+                "name": "CPP_6",
+                "value": 2
+              },
+              {
+                "name": "JAVA_6",
+                "value": 3
+              }
+            ],
+            "name": "LockerLanguage",
+            "repo_id": "IDL:Tango/LockerLanguage:1.0"
+          },
+          "kind": "union",
+          "name": "ClntIdent",
+          "repo_id": "IDL:Tango/ClntIdent:1.0"
+        }
+      ],
+      "name": "write_attributes_4",
+      "out_args": [],
+      "return": {
+        "kind": "primitive",
+        "name": "void"
+      }
+    },
+    {
+      "in_args": [
+        {
+          "element": {
+            "fields": [
+              {
+                "name": "value",
+                "type": {
+                  "cases": [
+                    {
+                      "field": "bool_att_value",
+                      "label": "ATT_BOOL",
+                      "label_value": 0,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "boolean"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "short_att_value",
+                      "label": "ATT_SHORT",
+                      "label_value": 1,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "short"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "long_att_value",
+                      "label": "ATT_LONG",
+                      "label_value": 2,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "long"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "long64_att_value",
+                      "label": "ATT_LONG64",
+                      "label_value": 3,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "longlong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "float_att_value",
+                      "label": "ATT_FLOAT",
+                      "label_value": 4,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "float"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "double_att_value",
+                      "label": "ATT_DOUBLE",
+                      "label_value": 5,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "double"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "uchar_att_value",
+                      "label": "ATT_UCHAR",
+                      "label_value": 6,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "octet"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ushort_att_value",
+                      "label": "ATT_USHORT",
+                      "label_value": 7,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ushort"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ulong_att_value",
+                      "label": "ATT_ULONG",
+                      "label_value": 8,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ulong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "ulong64_att_value",
+                      "label": "ATT_ULONG64",
+                      "label_value": 9,
+                      "type": {
+                        "element": {
+                          "kind": "primitive",
+                          "name": "ulonglong"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "string_att_value",
+                      "label": "ATT_STRING",
+                      "label_value": 10,
+                      "type": {
+                        "element": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "state_att_value",
+                      "label": "ATT_STATE",
+                      "label_value": 11,
+                      "type": {
+                        "element": {
+                          "kind": "enum",
+                          "members": [
+                            {
+                              "name": "ON",
+                              "value": 0
+                            },
+                            {
+                              "name": "OFF",
+                              "value": 1
+                            },
+                            {
+                              "name": "CLOSE",
+                              "value": 2
+                            },
+                            {
+                              "name": "OPEN",
+                              "value": 3
+                            },
+                            {
+                              "name": "INSERT",
+                              "value": 4
+                            },
+                            {
+                              "name": "EXTRACT",
+                              "value": 5
+                            },
+                            {
+                              "name": "MOVING",
+                              "value": 6
+                            },
+                            {
+                              "name": "STANDBY",
+                              "value": 7
+                            },
+                            {
+                              "name": "FAULT",
+                              "value": 8
+                            },
+                            {
+                              "name": "INIT",
+                              "value": 9
+                            },
+                            {
+                              "name": "RUNNING",
+                              "value": 10
+                            },
+                            {
+                              "name": "ALARM",
+                              "value": 11
+                            },
+                            {
+                              "name": "DISABLE",
+                              "value": 12
+                            },
+                            {
+                              "name": "UNKNOWN",
+                              "value": 13
+                            }
+                          ],
+                          "name": "DevState",
+                          "repo_id": "IDL:Tango/DevState:1.0"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "dev_state_att",
+                      "label": "DEVICE_STATE",
+                      "label_value": 12,
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "ON",
+                            "value": 0
+                          },
+                          {
+                            "name": "OFF",
+                            "value": 1
+                          },
+                          {
+                            "name": "CLOSE",
+                            "value": 2
+                          },
+                          {
+                            "name": "OPEN",
+                            "value": 3
+                          },
+                          {
+                            "name": "INSERT",
+                            "value": 4
+                          },
+                          {
+                            "name": "EXTRACT",
+                            "value": 5
+                          },
+                          {
+                            "name": "MOVING",
+                            "value": 6
+                          },
+                          {
+                            "name": "STANDBY",
+                            "value": 7
+                          },
+                          {
+                            "name": "FAULT",
+                            "value": 8
+                          },
+                          {
+                            "name": "INIT",
+                            "value": 9
+                          },
+                          {
+                            "name": "RUNNING",
+                            "value": 10
+                          },
+                          {
+                            "name": "ALARM",
+                            "value": 11
+                          },
+                          {
+                            "name": "DISABLE",
+                            "value": 12
+                          },
+                          {
+                            "name": "UNKNOWN",
+                            "value": 13
+                          }
+                        ],
+                        "name": "DevState",
+                        "repo_id": "IDL:Tango/DevState:1.0"
+                      }
+                    },
+                    {
+                      "field": "encoded_att_value",
+                      "label": "ATT_ENCODED",
+                      "label_value": 13,
+                      "type": {
+                        "element": {
+                          "fields": [
+                            {
+                              "name": "encoded_format",
+                              "type": {
+                                "idl_bound": null,
+                                "kind": "string",
+                                "profile_bound": null
+                              }
+                            },
+                            {
+                              "name": "encoded_data",
+                              "type": {
+                                "element": {
+                                  "kind": "primitive",
+                                  "name": "octet"
+                                },
+                                "idl_bound": null,
+                                "kind": "sequence",
+                                "profile_bound": null
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "name": "DevEncoded",
+                          "repo_id": "IDL:Tango/DevEncoded:1.0"
+                        },
+                        "idl_bound": null,
+                        "kind": "sequence",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "field": "union_no_data",
+                      "label": "ATT_NO_DATA",
+                      "label_value": 14,
+                      "type": {
+                        "kind": "primitive",
+                        "name": "boolean"
+                      }
+                    }
+                  ],
+                  "default_case": null,
+                  "discriminant": {
+                    "kind": "enum",
+                    "members": [
+                      {
+                        "name": "ATT_BOOL",
+                        "value": 0
+                      },
+                      {
+                        "name": "ATT_SHORT",
+                        "value": 1
+                      },
+                      {
+                        "name": "ATT_LONG",
+                        "value": 2
+                      },
+                      {
+                        "name": "ATT_LONG64",
+                        "value": 3
+                      },
+                      {
+                        "name": "ATT_FLOAT",
+                        "value": 4
+                      },
+                      {
+                        "name": "ATT_DOUBLE",
+                        "value": 5
+                      },
+                      {
+                        "name": "ATT_UCHAR",
+                        "value": 6
+                      },
+                      {
+                        "name": "ATT_USHORT",
+                        "value": 7
+                      },
+                      {
+                        "name": "ATT_ULONG",
+                        "value": 8
+                      },
+                      {
+                        "name": "ATT_ULONG64",
+                        "value": 9
+                      },
+                      {
+                        "name": "ATT_STRING",
+                        "value": 10
+                      },
+                      {
+                        "name": "ATT_STATE",
+                        "value": 11
+                      },
+                      {
+                        "name": "DEVICE_STATE",
+                        "value": 12
+                      },
+                      {
+                        "name": "ATT_ENCODED",
+                        "value": 13
+                      },
+                      {
+                        "name": "ATT_NO_DATA",
+                        "value": 14
+                      }
+                    ],
+                    "name": "AttributeDataType",
+                    "repo_id": "IDL:Tango/AttributeDataType:1.0"
+                  },
+                  "kind": "union",
+                  "name": "AttrValUnion",
+                  "repo_id": "IDL:Tango/AttrValUnion:1.0"
+                }
+              },
+              {
+                "name": "quality",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "ATTR_VALID",
+                      "value": 0
+                    },
+                    {
+                      "name": "ATTR_INVALID",
+                      "value": 1
+                    },
+                    {
+                      "name": "ATTR_ALARM",
+                      "value": 2
+                    },
+                    {
+                      "name": "ATTR_CHANGING",
+                      "value": 3
+                    },
+                    {
+                      "name": "ATTR_WARNING",
+                      "value": 4
+                    }
+                  ],
+                  "name": "AttrQuality",
+                  "repo_id": "IDL:Tango/AttrQuality:1.0"
+                }
+              },
+              {
+                "name": "data_format",
+                "type": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "SCALAR",
+                      "value": 0
+                    },
+                    {
+                      "name": "SPECTRUM",
+                      "value": 1
+                    },
+                    {
+                      "name": "IMAGE",
+                      "value": 2
+                    },
+                    {
+                      "name": "FMT_UNKNOWN",
+                      "value": 3
+                    }
+                  ],
+                  "name": "AttrDataFormat",
+                  "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+                }
+              },
+              {
+                "name": "time",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "tv_sec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "tv_usec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "tv_nsec",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "TimeVal",
+                  "repo_id": "IDL:Tango/TimeVal:1.0"
+                }
+              },
+              {
+                "name": "name",
+                "type": {
+                  "idl_bound": null,
+                  "kind": "string",
+                  "profile_bound": null
+                }
+              },
+              {
+                "name": "r_dim",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "dim_x",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "dim_y",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "AttributeDim",
+                  "repo_id": "IDL:Tango/AttributeDim:1.0"
+                }
+              },
+              {
+                "name": "w_dim",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "dim_x",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    },
+                    {
+                      "name": "dim_y",
+                      "type": {
+                        "kind": "primitive",
+                        "name": "long"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "AttributeDim",
+                  "repo_id": "IDL:Tango/AttributeDim:1.0"
+                }
+              },
+              {
+                "name": "err_list",
+                "type": {
+                  "element": {
+                    "fields": [
+                      {
+                        "name": "reason",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      },
+                      {
+                        "name": "severity",
+                        "type": {
+                          "kind": "enum",
+                          "members": [
+                            {
+                              "name": "WARN",
+                              "value": 0
+                            },
+                            {
+                              "name": "ERR",
+                              "value": 1
+                            },
+                            {
+                              "name": "PANIC",
+                              "value": 2
+                            }
+                          ],
+                          "name": "ErrSeverity",
+                          "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                        }
+                      },
+                      {
+                        "name": "desc",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      },
+                      {
+                        "name": "origin",
+                        "type": {
+                          "idl_bound": null,
+                          "kind": "string",
+                          "profile_bound": null
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "name": "DevError",
+                    "repo_id": "IDL:Tango/DevError:1.0"
+                  },
+                  "idl_bound": null,
+                  "kind": "sequence",
+                  "profile_bound": null
+                }
+              }
+            ],
+            "kind": "struct",
+            "name": "AttributeValue_4",
+            "repo_id": "IDL:Tango/AttributeValue_4:1.0"
+          },
+          "idl_bound": null,
+          "kind": "sequence",
+          "profile_bound": null
+        },
+        {
+          "cases": [
+            {
+              "field": "cpp_clnt",
+              "label": "CPP",
+              "label_value": 0,
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "field": "java_clnt",
+              "label": "JAVA",
+              "label_value": 1,
+              "type": {
+                "fields": [
+                  {
+                    "name": "MainClass",
+                    "type": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "name": "uuid",
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "kind": "array",
+                      "length": 2
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent",
+                "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+              }
+            },
+            {
+              "field": "cpp_clnt_6",
+              "label": "CPP_6",
+              "label_value": 2,
+              "type": {
+                "fields": [
+                  {
+                    "name": "cpp_clnt",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "ulong"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "CppClntIdent_6",
+                "repo_id": "IDL:Tango/CppClntIdent_6:1.0"
+              }
+            },
+            {
+              "field": "java_clnt_6",
+              "label": "JAVA_6",
+              "label_value": 3,
+              "type": {
+                "fields": [
+                  {
+                    "name": "java_clnt",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "MainClass",
+                          "type": {
+                            "idl_bound": null,
+                            "kind": "string",
+                            "profile_bound": null
+                          }
+                        },
+                        {
+                          "name": "uuid",
+                          "type": {
+                            "element": {
+                              "kind": "primitive",
+                              "name": "ulonglong"
+                            },
+                            "kind": "array",
+                            "length": 2
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "name": "JavaClntIdent",
+                      "repo_id": "IDL:Tango/JavaClntIdent:1.0"
+                    }
+                  },
+                  {
+                    "name": "trace_context",
+                    "type": {
+                      "cases": [
+                        {
+                          "field": "data",
+                          "label": "W3C_TC_V0",
+                          "label_value": 0,
+                          "type": {
+                            "fields": [
+                              {
+                                "name": "trace_parent",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              },
+                              {
+                                "name": "trace_state",
+                                "type": {
+                                  "idl_bound": null,
+                                  "kind": "string",
+                                  "profile_bound": null
+                                }
+                              }
+                            ],
+                            "kind": "struct",
+                            "name": "W3CTraceContextV0",
+                            "repo_id": "IDL:Tango/W3CTraceContextV0:1.0"
+                          }
+                        }
+                      ],
+                      "default_case": null,
+                      "discriminant": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "W3C_TC_V0",
+                            "value": 0
+                          }
+                        ],
+                        "name": "TraceContextFormat",
+                        "repo_id": "IDL:Tango/TraceContextFormat:1.0"
+                      },
+                      "kind": "union",
+                      "name": "TraceContext",
+                      "repo_id": "IDL:Tango/TraceContext:1.0"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "JavaClntIdent_6",
+                "repo_id": "IDL:Tango/JavaClntIdent_6:1.0"
+              }
+            }
+          ],
+          "default_case": null,
+          "discriminant": {
+            "kind": "enum",
+            "members": [
+              {
+                "name": "CPP",
+                "value": 0
+              },
+              {
+                "name": "JAVA",
+                "value": 1
+              },
+              {
+                "name": "CPP_6",
+                "value": 2
+              },
+              {
+                "name": "JAVA_6",
+                "value": 3
+              }
+            ],
+            "name": "LockerLanguage",
+            "repo_id": "IDL:Tango/LockerLanguage:1.0"
+          },
+          "kind": "union",
+          "name": "ClntIdent",
+          "repo_id": "IDL:Tango/ClntIdent:1.0"
+        }
+      ],
+      "name": "write_read_attributes_4",
+      "out_args": [],
+      "return": {
+        "element": {
+          "fields": [
+            {
+              "name": "value",
+              "type": {
+                "cases": [
+                  {
+                    "field": "bool_att_value",
+                    "label": "ATT_BOOL",
+                    "label_value": 0,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "boolean"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "short_att_value",
+                    "label": "ATT_SHORT",
+                    "label_value": 1,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "short"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "long_att_value",
+                    "label": "ATT_LONG",
+                    "label_value": 2,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "long"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "long64_att_value",
+                    "label": "ATT_LONG64",
+                    "label_value": 3,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "longlong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "float_att_value",
+                    "label": "ATT_FLOAT",
+                    "label_value": 4,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "float"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "double_att_value",
+                    "label": "ATT_DOUBLE",
+                    "label_value": 5,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "double"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "uchar_att_value",
+                    "label": "ATT_UCHAR",
+                    "label_value": 6,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "octet"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ushort_att_value",
+                    "label": "ATT_USHORT",
+                    "label_value": 7,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ushort"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ulong_att_value",
+                    "label": "ATT_ULONG",
+                    "label_value": 8,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "ulong64_att_value",
+                    "label": "ATT_ULONG64",
+                    "label_value": 9,
+                    "type": {
+                      "element": {
+                        "kind": "primitive",
+                        "name": "ulonglong"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "string_att_value",
+                    "label": "ATT_STRING",
+                    "label_value": 10,
+                    "type": {
+                      "element": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "state_att_value",
+                    "label": "ATT_STATE",
+                    "label_value": 11,
+                    "type": {
+                      "element": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "ON",
+                            "value": 0
+                          },
+                          {
+                            "name": "OFF",
+                            "value": 1
+                          },
+                          {
+                            "name": "CLOSE",
+                            "value": 2
+                          },
+                          {
+                            "name": "OPEN",
+                            "value": 3
+                          },
+                          {
+                            "name": "INSERT",
+                            "value": 4
+                          },
+                          {
+                            "name": "EXTRACT",
+                            "value": 5
+                          },
+                          {
+                            "name": "MOVING",
+                            "value": 6
+                          },
+                          {
+                            "name": "STANDBY",
+                            "value": 7
+                          },
+                          {
+                            "name": "FAULT",
+                            "value": 8
+                          },
+                          {
+                            "name": "INIT",
+                            "value": 9
+                          },
+                          {
+                            "name": "RUNNING",
+                            "value": 10
+                          },
+                          {
+                            "name": "ALARM",
+                            "value": 11
+                          },
+                          {
+                            "name": "DISABLE",
+                            "value": 12
+                          },
+                          {
+                            "name": "UNKNOWN",
+                            "value": 13
+                          }
+                        ],
+                        "name": "DevState",
+                        "repo_id": "IDL:Tango/DevState:1.0"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "dev_state_att",
+                    "label": "DEVICE_STATE",
+                    "label_value": 12,
+                    "type": {
+                      "kind": "enum",
+                      "members": [
+                        {
+                          "name": "ON",
+                          "value": 0
+                        },
+                        {
+                          "name": "OFF",
+                          "value": 1
+                        },
+                        {
+                          "name": "CLOSE",
+                          "value": 2
+                        },
+                        {
+                          "name": "OPEN",
+                          "value": 3
+                        },
+                        {
+                          "name": "INSERT",
+                          "value": 4
+                        },
+                        {
+                          "name": "EXTRACT",
+                          "value": 5
+                        },
+                        {
+                          "name": "MOVING",
+                          "value": 6
+                        },
+                        {
+                          "name": "STANDBY",
+                          "value": 7
+                        },
+                        {
+                          "name": "FAULT",
+                          "value": 8
+                        },
+                        {
+                          "name": "INIT",
+                          "value": 9
+                        },
+                        {
+                          "name": "RUNNING",
+                          "value": 10
+                        },
+                        {
+                          "name": "ALARM",
+                          "value": 11
+                        },
+                        {
+                          "name": "DISABLE",
+                          "value": 12
+                        },
+                        {
+                          "name": "UNKNOWN",
+                          "value": 13
+                        }
+                      ],
+                      "name": "DevState",
+                      "repo_id": "IDL:Tango/DevState:1.0"
+                    }
+                  },
+                  {
+                    "field": "encoded_att_value",
+                    "label": "ATT_ENCODED",
+                    "label_value": 13,
+                    "type": {
+                      "element": {
+                        "fields": [
+                          {
+                            "name": "encoded_format",
+                            "type": {
+                              "idl_bound": null,
+                              "kind": "string",
+                              "profile_bound": null
+                            }
+                          },
+                          {
+                            "name": "encoded_data",
+                            "type": {
+                              "element": {
+                                "kind": "primitive",
+                                "name": "octet"
+                              },
+                              "idl_bound": null,
+                              "kind": "sequence",
+                              "profile_bound": null
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "name": "DevEncoded",
+                        "repo_id": "IDL:Tango/DevEncoded:1.0"
+                      },
+                      "idl_bound": null,
+                      "kind": "sequence",
+                      "profile_bound": null
+                    }
+                  },
+                  {
+                    "field": "union_no_data",
+                    "label": "ATT_NO_DATA",
+                    "label_value": 14,
+                    "type": {
+                      "kind": "primitive",
+                      "name": "boolean"
+                    }
+                  }
+                ],
+                "default_case": null,
+                "discriminant": {
+                  "kind": "enum",
+                  "members": [
+                    {
+                      "name": "ATT_BOOL",
+                      "value": 0
+                    },
+                    {
+                      "name": "ATT_SHORT",
+                      "value": 1
+                    },
+                    {
+                      "name": "ATT_LONG",
+                      "value": 2
+                    },
+                    {
+                      "name": "ATT_LONG64",
+                      "value": 3
+                    },
+                    {
+                      "name": "ATT_FLOAT",
+                      "value": 4
+                    },
+                    {
+                      "name": "ATT_DOUBLE",
+                      "value": 5
+                    },
+                    {
+                      "name": "ATT_UCHAR",
+                      "value": 6
+                    },
+                    {
+                      "name": "ATT_USHORT",
+                      "value": 7
+                    },
+                    {
+                      "name": "ATT_ULONG",
+                      "value": 8
+                    },
+                    {
+                      "name": "ATT_ULONG64",
+                      "value": 9
+                    },
+                    {
+                      "name": "ATT_STRING",
+                      "value": 10
+                    },
+                    {
+                      "name": "ATT_STATE",
+                      "value": 11
+                    },
+                    {
+                      "name": "DEVICE_STATE",
+                      "value": 12
+                    },
+                    {
+                      "name": "ATT_ENCODED",
+                      "value": 13
+                    },
+                    {
+                      "name": "ATT_NO_DATA",
+                      "value": 14
+                    }
+                  ],
+                  "name": "AttributeDataType",
+                  "repo_id": "IDL:Tango/AttributeDataType:1.0"
+                },
+                "kind": "union",
+                "name": "AttrValUnion",
+                "repo_id": "IDL:Tango/AttrValUnion:1.0"
+              }
+            },
+            {
+              "name": "quality",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "ATTR_VALID",
+                    "value": 0
+                  },
+                  {
+                    "name": "ATTR_INVALID",
+                    "value": 1
+                  },
+                  {
+                    "name": "ATTR_ALARM",
+                    "value": 2
+                  },
+                  {
+                    "name": "ATTR_CHANGING",
+                    "value": 3
+                  },
+                  {
+                    "name": "ATTR_WARNING",
+                    "value": 4
+                  }
+                ],
+                "name": "AttrQuality",
+                "repo_id": "IDL:Tango/AttrQuality:1.0"
+              }
+            },
+            {
+              "name": "data_format",
+              "type": {
+                "kind": "enum",
+                "members": [
+                  {
+                    "name": "SCALAR",
+                    "value": 0
+                  },
+                  {
+                    "name": "SPECTRUM",
+                    "value": 1
+                  },
+                  {
+                    "name": "IMAGE",
+                    "value": 2
+                  },
+                  {
+                    "name": "FMT_UNKNOWN",
+                    "value": 3
+                  }
+                ],
+                "name": "AttrDataFormat",
+                "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+              }
+            },
+            {
+              "name": "time",
+              "type": {
+                "fields": [
+                  {
+                    "name": "tv_sec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_usec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "tv_nsec",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "TimeVal",
+                "repo_id": "IDL:Tango/TimeVal:1.0"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "r_dim",
+              "type": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              }
+            },
+            {
+              "name": "w_dim",
+              "type": {
+                "fields": [
+                  {
+                    "name": "dim_x",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  },
+                  {
+                    "name": "dim_y",
+                    "type": {
+                      "kind": "primitive",
+                      "name": "long"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "name": "AttributeDim",
+                "repo_id": "IDL:Tango/AttributeDim:1.0"
+              }
+            },
+            {
+              "name": "err_list",
+              "type": {
+                "element": {
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "severity",
+                      "type": {
+                        "kind": "enum",
+                        "members": [
+                          {
+                            "name": "WARN",
+                            "value": 0
+                          },
+                          {
+                            "name": "ERR",
+                            "value": 1
+                          },
+                          {
+                            "name": "PANIC",
+                            "value": 2
+                          }
+                        ],
+                        "name": "ErrSeverity",
+                        "repo_id": "IDL:Tango/ErrSeverity:1.0"
+                      }
+                    },
+                    {
+                      "name": "desc",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    },
+                    {
+                      "name": "origin",
+                      "type": {
+                        "idl_bound": null,
+                        "kind": "string",
+                        "profile_bound": null
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "name": "DevError",
+                  "repo_id": "IDL:Tango/DevError:1.0"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "AttributeValue_4",
+          "repo_id": "IDL:Tango/AttributeValue_4:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "repo_id": "IDL:Tango/Device_4:1.0",
+  "source": {
+    "from": "ic-interface",
+    "module": "Tango_Device_4"
+  },
+  "version": null
+}

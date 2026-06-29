@@ -1,0 +1,423 @@
+{
+  "cases": [
+    {
+      "field": "bool_att_value",
+      "label": "ATT_BOOL",
+      "label_value": 0,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "boolean"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "short_att_value",
+      "label": "ATT_SHORT",
+      "label_value": 1,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "short"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "long_att_value",
+      "label": "ATT_LONG",
+      "label_value": 2,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "long"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "long64_att_value",
+      "label": "ATT_LONG64",
+      "label_value": 3,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "longlong"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "float_att_value",
+      "label": "ATT_FLOAT",
+      "label_value": 4,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "float"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "double_att_value",
+      "label": "ATT_DOUBLE",
+      "label_value": 5,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "double"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "uchar_att_value",
+      "label": "ATT_UCHAR",
+      "label_value": 6,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "ushort_att_value",
+      "label": "ATT_USHORT",
+      "label_value": 7,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "ushort"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "ulong_att_value",
+      "label": "ATT_ULONG",
+      "label_value": 8,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "ulong"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "ulong64_att_value",
+      "label": "ATT_ULONG64",
+      "label_value": 9,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "ulonglong"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "string_att_value",
+      "label": "ATT_STRING",
+      "label_value": 10,
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "state_att_value",
+      "label": "ATT_STATE",
+      "label_value": 11,
+      "type": {
+        "element": {
+          "kind": "enum",
+          "members": [
+            {
+              "name": "ON",
+              "value": 0
+            },
+            {
+              "name": "OFF",
+              "value": 1
+            },
+            {
+              "name": "CLOSE",
+              "value": 2
+            },
+            {
+              "name": "OPEN",
+              "value": 3
+            },
+            {
+              "name": "INSERT",
+              "value": 4
+            },
+            {
+              "name": "EXTRACT",
+              "value": 5
+            },
+            {
+              "name": "MOVING",
+              "value": 6
+            },
+            {
+              "name": "STANDBY",
+              "value": 7
+            },
+            {
+              "name": "FAULT",
+              "value": 8
+            },
+            {
+              "name": "INIT",
+              "value": 9
+            },
+            {
+              "name": "RUNNING",
+              "value": 10
+            },
+            {
+              "name": "ALARM",
+              "value": 11
+            },
+            {
+              "name": "DISABLE",
+              "value": 12
+            },
+            {
+              "name": "UNKNOWN",
+              "value": 13
+            }
+          ],
+          "name": "DevState",
+          "repo_id": "IDL:Tango/DevState:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "dev_state_att",
+      "label": "DEVICE_STATE",
+      "label_value": 12,
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "ON",
+            "value": 0
+          },
+          {
+            "name": "OFF",
+            "value": 1
+          },
+          {
+            "name": "CLOSE",
+            "value": 2
+          },
+          {
+            "name": "OPEN",
+            "value": 3
+          },
+          {
+            "name": "INSERT",
+            "value": 4
+          },
+          {
+            "name": "EXTRACT",
+            "value": 5
+          },
+          {
+            "name": "MOVING",
+            "value": 6
+          },
+          {
+            "name": "STANDBY",
+            "value": 7
+          },
+          {
+            "name": "FAULT",
+            "value": 8
+          },
+          {
+            "name": "INIT",
+            "value": 9
+          },
+          {
+            "name": "RUNNING",
+            "value": 10
+          },
+          {
+            "name": "ALARM",
+            "value": 11
+          },
+          {
+            "name": "DISABLE",
+            "value": 12
+          },
+          {
+            "name": "UNKNOWN",
+            "value": 13
+          }
+        ],
+        "name": "DevState",
+        "repo_id": "IDL:Tango/DevState:1.0"
+      }
+    },
+    {
+      "field": "encoded_att_value",
+      "label": "ATT_ENCODED",
+      "label_value": 13,
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "encoded_format",
+              "type": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              }
+            },
+            {
+              "name": "encoded_data",
+              "type": {
+                "element": {
+                  "kind": "primitive",
+                  "name": "octet"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "DevEncoded",
+          "repo_id": "IDL:Tango/DevEncoded:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "field": "union_no_data",
+      "label": "ATT_NO_DATA",
+      "label_value": 14,
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    }
+  ],
+  "default_case": null,
+  "discriminant": {
+    "kind": "enum",
+    "members": [
+      {
+        "name": "ATT_BOOL",
+        "value": 0
+      },
+      {
+        "name": "ATT_SHORT",
+        "value": 1
+      },
+      {
+        "name": "ATT_LONG",
+        "value": 2
+      },
+      {
+        "name": "ATT_LONG64",
+        "value": 3
+      },
+      {
+        "name": "ATT_FLOAT",
+        "value": 4
+      },
+      {
+        "name": "ATT_DOUBLE",
+        "value": 5
+      },
+      {
+        "name": "ATT_UCHAR",
+        "value": 6
+      },
+      {
+        "name": "ATT_USHORT",
+        "value": 7
+      },
+      {
+        "name": "ATT_ULONG",
+        "value": 8
+      },
+      {
+        "name": "ATT_ULONG64",
+        "value": 9
+      },
+      {
+        "name": "ATT_STRING",
+        "value": 10
+      },
+      {
+        "name": "ATT_STATE",
+        "value": 11
+      },
+      {
+        "name": "DEVICE_STATE",
+        "value": 12
+      },
+      {
+        "name": "ATT_ENCODED",
+        "value": 13
+      },
+      {
+        "name": "ATT_NO_DATA",
+        "value": 14
+      }
+    ],
+    "name": "AttributeDataType",
+    "repo_id": "IDL:Tango/AttributeDataType:1.0"
+  },
+  "ir_version": "0",
+  "kind": "union",
+  "name": "AttrValUnion",
+  "repo_id": "IDL:Tango/AttrValUnion:1.0",
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_AttrValUnion"
+  },
+  "version": null
+}

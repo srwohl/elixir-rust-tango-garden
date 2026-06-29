@@ -1,0 +1,74 @@
+{
+  "element": {
+    "kind": "enum",
+    "members": [
+      {
+        "name": "ON",
+        "value": 0
+      },
+      {
+        "name": "OFF",
+        "value": 1
+      },
+      {
+        "name": "CLOSE",
+        "value": 2
+      },
+      {
+        "name": "OPEN",
+        "value": 3
+      },
+      {
+        "name": "INSERT",
+        "value": 4
+      },
+      {
+        "name": "EXTRACT",
+        "value": 5
+      },
+      {
+        "name": "MOVING",
+        "value": 6
+      },
+      {
+        "name": "STANDBY",
+        "value": 7
+      },
+      {
+        "name": "FAULT",
+        "value": 8
+      },
+      {
+        "name": "INIT",
+        "value": 9
+      },
+      {
+        "name": "RUNNING",
+        "value": 10
+      },
+      {
+        "name": "ALARM",
+        "value": 11
+      },
+      {
+        "name": "DISABLE",
+        "value": 12
+      },
+      {
+        "name": "UNKNOWN",
+        "value": 13
+      }
+    ],
+    "name": "DevState",
+    "repo_id": "IDL:Tango/DevState:1.0"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevVarStateArray"
+  },
+  "version": null
+}

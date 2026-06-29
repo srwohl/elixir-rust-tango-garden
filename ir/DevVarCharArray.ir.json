@@ -1,0 +1,15 @@
+{
+  "element": {
+    "kind": "primitive",
+    "name": "octet"
+  },
+  "idl_bound": null,
+  "ir_version": "0",
+  "kind": "sequence",
+  "profile_bound": null,
+  "source": {
+    "from": "ic-typecode",
+    "module": "Tango_DevVarCharArray"
+  },
+  "version": null
+}
