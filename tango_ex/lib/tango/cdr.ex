@@ -926,6 +926,112 @@ defmodule Tango.CDR do
     {{tc, value}, o}
   end
 
+  @doc """
+  Decode a CORBA Any into the SAME `{tag, value}` shape `enc_any/2` consumes.
+
+  Unlike `dec_any/3` (which returns the raw decoded TypeCode term plus a value in
+  ad-hoc per-type shapes), this is the exact inverse of `enc_any/2`:
+  `enc_any(acc, v) |> dec_any_tagged(0)` returns `{v, _off}` for every `v` the
+  encoder accepts. That symmetry is what lets the IR-driven codec
+  (`Tango.CDR.Interp`) round-trip `any`-typed fields. `void` decodes to the bare
+  `:dev_void` atom.
+  """
+  def dec_any_tagged(bin, off, order \\ :little) do
+    {tc, o} = dec_typecode(bin, off, order)
+    any_tagged(tc, bin, o, order)
+  end
+
+  defp any_tagged(:null, _bin, off, _order), do: {:dev_void, off}
+
+  defp any_tagged({:alias, repo_id, _name, _tc}, bin, off, order) do
+    {tag, decoder} = alias_any_decoder(repo_id)
+    {value, o} = decoder.(bin, off, order)
+    {{tag, value}, o}
+  end
+
+  defp any_tagged({:enum, "IDL:Tango/DevState:1.0", _name, _labels}, bin, off, order) do
+    {code, o} = dec_ulong(bin, off, order)
+    {{:dev_state, code}, o}
+  end
+
+  defp any_tagged({:struct, "IDL:Tango/DevEncoded:1.0", _name, _members}, bin, off, order) do
+    {value, o} = dec_dev_encoded(bin, off, order)
+    {{:dev_encoded, value}, o}
+  end
+
+  defp any_tagged(
+         {:struct, "IDL:Tango/DevVarLongStringArray:1.0", _name, _members},
+         bin,
+         off,
+         order
+       ) do
+    {lvalue, o} = dec_long_seq(bin, off, order)
+    {svalue, o} = dec_string_seq(bin, o, order)
+    {{:dev_var_long_string_array, %{lvalue: lvalue, svalue: svalue}}, o}
+  end
+
+  defp any_tagged(
+         {:struct, "IDL:Tango/DevVarDoubleStringArray:1.0", _name, _members},
+         bin,
+         off,
+         order
+       ) do
+    {dvalue, o} = dec_double_seq(bin, off, order)
+    {svalue, o} = dec_string_seq(bin, o, order)
+    {{:dev_var_double_string_array, %{dvalue: dvalue, svalue: svalue}}, o}
+  end
+
+  defp any_tagged(tc, _bin, off, _order), do: {{:unsupported_any, tc}, off}
+
+  # repo_id -> {tag, (bin, off, order) -> {value, off}} for the alias-typed Anys.
+  # The tag and value shape match `enc_any/2` exactly so the pair round-trips.
+  defp alias_any_decoder("IDL:Tango/DevBoolean:1.0"),
+    do: {:dev_boolean, fn b, o, _ -> dec_boolean(b, o) end}
+
+  defp alias_any_decoder("IDL:Tango/DevShort:1.0"), do: {:dev_short, &dec_short/3}
+  defp alias_any_decoder("IDL:Tango/DevLong:1.0"), do: {:dev_long, &dec_long/3}
+  defp alias_any_decoder("IDL:Tango/DevFloat:1.0"), do: {:dev_float, &dec_float/3}
+  defp alias_any_decoder("IDL:Tango/DevDouble:1.0"), do: {:dev_double, &dec_double/3}
+  defp alias_any_decoder("IDL:Tango/DevString:1.0"), do: {:dev_string, &dec_string/3}
+  defp alias_any_decoder("IDL:Tango/DevUShort:1.0"), do: {:dev_ushort, &dec_ushort/3}
+  defp alias_any_decoder("IDL:Tango/DevULong:1.0"), do: {:dev_ulong, &dec_ulong/3}
+  defp alias_any_decoder("IDL:Tango/DevUChar:1.0"), do: {:dev_uchar, fn b, o, _ -> dec_octet(b, o) end}
+  defp alias_any_decoder("IDL:Tango/DevLong64:1.0"), do: {:dev_long64, &dec_longlong/3}
+  defp alias_any_decoder("IDL:Tango/DevULong64:1.0"), do: {:dev_ulong64, &dec_ulonglong/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarStringArray:1.0"),
+    do: {:dev_var_string_array, &dec_string_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarShortArray:1.0"),
+    do: {:dev_var_short_array, &dec_short_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarLongArray:1.0"),
+    do: {:dev_var_long_array, &dec_long_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarUShortArray:1.0"),
+    do: {:dev_var_ushort_array, &dec_ushort_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarULongArray:1.0"),
+    do: {:dev_var_ulong_array, &dec_ulong_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarLong64Array:1.0"),
+    do: {:dev_var_long64_array, &dec_longlong_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarULong64Array:1.0"),
+    do: {:dev_var_ulong64_array, &dec_ulonglong_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarFloatArray:1.0"),
+    do: {:dev_var_float_array, &dec_float_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarBooleanArray:1.0"),
+    do: {:dev_var_boolean_array, &dec_boolean_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarDoubleArray:1.0"),
+    do: {:dev_var_double_array, &dec_double_seq/3}
+
+  defp alias_any_decoder("IDL:Tango/DevVarCharArray:1.0"),
+    do: {:dev_var_char_array, &dec_octet_seq/3}
+
   @doc "Decode a CORBA user exception body."
   def dec_user_exception(bin, off, order \\ :little) do
     {repo_id, o} = dec_string(bin, off, order)
