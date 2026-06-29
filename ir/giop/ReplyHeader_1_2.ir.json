@@ -1,0 +1,88 @@
+{
+  "fields": [
+    {
+      "name": "request_id",
+      "type": {
+        "kind": "primitive",
+        "name": "ulong"
+      }
+    },
+    {
+      "name": "reply_status",
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "NO_EXCEPTION",
+            "value": 0
+          },
+          {
+            "name": "USER_EXCEPTION",
+            "value": 1
+          },
+          {
+            "name": "SYSTEM_EXCEPTION",
+            "value": 2
+          },
+          {
+            "name": "LOCATION_FORWARD",
+            "value": 3
+          },
+          {
+            "name": "LOCATION_FORWARD_PERM",
+            "value": 4
+          },
+          {
+            "name": "NEEDS_ADDRESSING_MODE",
+            "value": 5
+          }
+        ],
+        "name": "ReplyStatusType_1_2",
+        "repo_id": "IDL:omg.org/GIOP/ReplyStatusType_1_2:1.0"
+      }
+    },
+    {
+      "name": "service_context",
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "context_id",
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "name": "context_data",
+              "type": {
+                "element": {
+                  "kind": "primitive",
+                  "name": "octet"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "ServiceContext",
+          "repo_id": "IDL:omg.org/IOP/ServiceContext:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "ReplyHeader_1_2",
+  "repo_id": "IDL:omg.org/GIOP/ReplyHeader_1_2:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

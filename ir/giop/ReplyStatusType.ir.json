@@ -1,0 +1,29 @@
+{
+  "ir_version": "0",
+  "kind": "enum",
+  "members": [
+    {
+      "name": "NO_EXCEPTION",
+      "value": 0
+    },
+    {
+      "name": "USER_EXCEPTION",
+      "value": 1
+    },
+    {
+      "name": "SYSTEM_EXCEPTION",
+      "value": 2
+    },
+    {
+      "name": "LOCATION_FORWARD",
+      "value": 3
+    }
+  ],
+  "name": "ReplyStatusType",
+  "repo_id": "IDL:omg.org/GIOP/ReplyStatusType_1_0:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

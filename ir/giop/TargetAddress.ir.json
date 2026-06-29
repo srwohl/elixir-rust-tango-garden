@@ -1,0 +1,32 @@
+{
+  "cases": [
+    {
+      "field": "object_key",
+      "label": "KeyAddr",
+      "label_value": 0,
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "default_case": null,
+  "discriminant": {
+    "kind": "primitive",
+    "name": "short"
+  },
+  "ir_version": "0",
+  "kind": "union",
+  "name": "TargetAddress",
+  "repo_id": "IDL:omg.org/GIOP/TargetAddress:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

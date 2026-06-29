@@ -1,0 +1,32 @@
+{
+  "fields": [
+    {
+      "name": "context_id",
+      "type": {
+        "kind": "primitive",
+        "name": "ulong"
+      }
+    },
+    {
+      "name": "context_data",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "ServiceContext",
+  "repo_id": "IDL:omg.org/IOP/ServiceContext:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

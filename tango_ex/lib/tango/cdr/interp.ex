@@ -27,7 +27,8 @@ defmodule Tango.CDR.Interp do
     * **string**/**wstring** — a binary.
     * **enum** — either the integer ordinal, or the member name (atom/string),
       resolved against `members`.
-    * **sequence** — a list of element values (or a binary for `sequence<octet>`).
+    * **sequence** — a list of element values; `sequence<octet>` is a binary
+      (both on encode and decode).
     * **array** — a list of exactly `length` element values.
     * **struct**/**exception** — a map keyed by the IR field-name *strings*.
     * **union** — `{selector, inner}` where `selector` is the case label
@@ -128,8 +129,14 @@ defmodule Tango.CDR.Interp do
     do: CDR.dec_ulong(bin, off, order)
 
   def decode(%{"kind" => "sequence", "element" => el}, bin, off, order) do
-    {len, o} = CDR.dec_ulong(bin, off, order)
-    decode_n(el, bin, o, order, len)
+    # sequence<octet> decodes to a binary (symmetric with the encoder's binary
+    # fast-path and with Tango.CDR.dec_octet_seq); other elements to a list.
+    if primitive?(el, "octet") do
+      CDR.dec_octet_seq(bin, off, order)
+    else
+      {len, o} = CDR.dec_ulong(bin, off, order)
+      decode_n(el, bin, o, order, len)
+    end
   end
 
   def decode(%{"kind" => "array", "element" => el, "length" => len}, bin, off, order),

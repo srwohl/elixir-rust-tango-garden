@@ -1,0 +1,109 @@
+{
+  "fields": [
+    {
+      "name": "request_id",
+      "type": {
+        "kind": "primitive",
+        "name": "ulong"
+      }
+    },
+    {
+      "name": "response_flags",
+      "type": {
+        "kind": "primitive",
+        "name": "octet"
+      }
+    },
+    {
+      "name": "reserved",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "kind": "array",
+        "length": 3
+      }
+    },
+    {
+      "name": "target",
+      "type": {
+        "cases": [
+          {
+            "field": "object_key",
+            "label": "KeyAddr",
+            "label_value": 0,
+            "type": {
+              "element": {
+                "kind": "primitive",
+                "name": "octet"
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          }
+        ],
+        "default_case": null,
+        "discriminant": {
+          "kind": "primitive",
+          "name": "short"
+        },
+        "kind": "union",
+        "name": "TargetAddress",
+        "repo_id": "IDL:omg.org/GIOP/TargetAddress:1.0"
+      }
+    },
+    {
+      "name": "operation",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "service_context",
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "context_id",
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "name": "context_data",
+              "type": {
+                "element": {
+                  "kind": "primitive",
+                  "name": "octet"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "ServiceContext",
+          "repo_id": "IDL:omg.org/IOP/ServiceContext:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "RequestHeader_1_2",
+  "repo_id": "IDL:omg.org/GIOP/RequestHeader_1_2:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

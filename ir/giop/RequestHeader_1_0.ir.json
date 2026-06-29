@@ -1,0 +1,93 @@
+{
+  "fields": [
+    {
+      "name": "service_context",
+      "type": {
+        "element": {
+          "fields": [
+            {
+              "name": "context_id",
+              "type": {
+                "kind": "primitive",
+                "name": "ulong"
+              }
+            },
+            {
+              "name": "context_data",
+              "type": {
+                "element": {
+                  "kind": "primitive",
+                  "name": "octet"
+                },
+                "idl_bound": null,
+                "kind": "sequence",
+                "profile_bound": null
+              }
+            }
+          ],
+          "kind": "struct",
+          "name": "ServiceContext",
+          "repo_id": "IDL:omg.org/IOP/ServiceContext:1.0"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "request_id",
+      "type": {
+        "kind": "primitive",
+        "name": "ulong"
+      }
+    },
+    {
+      "name": "response_expected",
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    },
+    {
+      "name": "object_key",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "operation",
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "requesting_principal",
+      "type": {
+        "element": {
+          "kind": "primitive",
+          "name": "octet"
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "ir_version": "0",
+  "kind": "struct",
+  "name": "RequestHeader_1_0",
+  "repo_id": "IDL:omg.org/GIOP/RequestHeader_1_0:1.0",
+  "source": {
+    "from": "hand-authored",
+    "spec": "GIOP 1.0 / IOP"
+  },
+  "version": null
+}

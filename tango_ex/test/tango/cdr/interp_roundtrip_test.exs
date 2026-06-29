@@ -33,6 +33,10 @@ defmodule Tango.CDR.InterpRoundtripTest do
   defp sample(%{"kind" => k}) when k in ["string", "wstring"], do: "x"
   # enums decode to their integer ordinal; use the first member's value.
   defp sample(%{"kind" => "enum", "members" => [%{"value" => v} | _]}), do: v
+  # sequence<octet> round-trips as a binary (matches the codec).
+  defp sample(%{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}}),
+    do: <<1, 2, 3>>
+
   defp sample(%{"kind" => "sequence", "element" => el}), do: [sample(el), sample(el)]
   defp sample(%{"kind" => "array", "element" => el, "length" => len}),
     do: for(_ <- 1..len//1, do: sample(el))
