@@ -1,0 +1,11 @@
+[package]
+name = "tango-codec"
+version = "0.0.0"
+edition = "2021"
+description = "Generated Tango CORBA-CDR codec (unbounded profile). Types + encode/decode are emitted from the language-neutral IR; the hand-written part is only the CDR primitive runtime in src/cdr.rs."
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"

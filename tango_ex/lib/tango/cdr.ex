@@ -565,6 +565,40 @@ defmodule Tango.CDR do
     |> enc_string_seq(svalue)
   end
 
+  # The closed, ordered set of CORBA Any carrier tags Tango uses. This is the
+  # single source the Rust `TangoAny` projection is generated from: the variant
+  # set here, and `any_typecode_bytes/1` below for each variant's wire TypeCode.
+  @any_tags ~w(dev_void dev_boolean dev_short dev_long dev_float dev_double
+               dev_ushort dev_ulong dev_uchar dev_long64 dev_ulong64 dev_string
+               dev_state dev_encoded dev_var_string_array dev_var_short_array
+               dev_var_long_array dev_var_ushort_array dev_var_ulong_array
+               dev_var_long64_array dev_var_ulong64_array dev_var_float_array
+               dev_var_boolean_array dev_var_double_array dev_var_char_array
+               dev_var_long_string_array dev_var_double_string_array)a
+
+  @doc "The closed, ordered set of CORBA Any carrier tags Tango uses."
+  def any_tags, do: @any_tags
+
+  @doc """
+  The exact CDR TypeCode prefix `enc_any/2` writes for `tag` — the bytes that
+  precede the payload value, computed from offset 0 (4-aligned). The Rust
+  `TangoAny` projection emits these as per-variant constants and matches the
+  consumed TypeCode against them to recover the variant on decode, so the
+  projection cannot drift from `enc_any/2`.
+  """
+  def any_typecode_bytes(:dev_void), do: enc_typecode(<<>>, :null)
+  def any_typecode_bytes(:dev_state), do: enc_typecode(<<>>, dev_state_tc())
+  def any_typecode_bytes(:dev_encoded), do: enc_typecode(<<>>, dev_encoded_tc())
+
+  def any_typecode_bytes(:dev_var_long_string_array),
+    do: enc_typecode(<<>>, dev_var_long_string_array_tc())
+
+  def any_typecode_bytes(:dev_var_double_string_array),
+    do: enc_typecode(<<>>, dev_var_double_string_array_tc())
+
+  def any_typecode_bytes(tag) when tag in @any_tags,
+    do: enc_typecode(<<>>, tango_alias_tc(tag))
+
   # ---- decoders (byte order given) --------------------------------------
   def dec_octet(bin, off) do
     <<_::binary-size(off), v::8, _::binary>> = bin
