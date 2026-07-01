@@ -83,6 +83,16 @@ are new *runtime* work, not codegen. Named after their cppTango sources:
   `get/set_attribute_config` wire ops.
 - **Logging & telemetry.** `Logging`, `DServer_telemetry` (OpenTelemetry trace
   context — note `TraceContext` is already a modelled wire type).
+- **Forwarded attributes.** `FwdAttribute` + `RootAttRegistry` — a server attribute
+  that transparently proxies another device's attribute.
+- **Asynchronous calls.** The `*_asynch`/`*_reply`/`CallBack` API (client) and the
+  CORBA deferred-reply path (server) — a parallel calling convention over the same
+  wire.
+- **Groups.** `Group` — one command/read/write fanned out across many devices with
+  aggregated replies. Client ergonomics on the same wire.
+
+See **docs/16** for the function-level catalogue of all of these (client
+`DeviceProxy`, the admin-device command set, and the 90 Database wire commands).
 
 ### C. Identity (`ClntIdent`) — a special case
 
