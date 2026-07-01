@@ -121,8 +121,19 @@ interfaces =
 %{source: source, covered: covered, skipped: skipped} =
   Tango.Codegen.Rust.generate(goldens, op_types)
 
+# Canonical model + typed projections, from the authored semantic maps.
+semantic_maps =
+  Path.wildcard(Path.join([root, "semantic", "*.map.json"]))
+  |> Enum.sort()
+  |> Enum.map(&Jason.decode!(File.read!(&1)))
+
+%{source: canonical_source} = Tango.Codegen.RustCanonical.generate(semantic_maps)
+%{source: facade_source} = Tango.Codegen.RustFacade.generate(semantic_maps, interfaces)
+
 File.write!(Path.join([out_dir, "src", "generated.rs"]), source)
 File.write!(Path.join([out_dir, "src", "server.rs"]), server_source)
+File.write!(Path.join([out_dir, "src", "canonical.rs"]), canonical_source)
+File.write!(Path.join([out_dir, "src", "facade.rs"]), facade_source)
 
 ir_by_name = Map.new(goldens)
 

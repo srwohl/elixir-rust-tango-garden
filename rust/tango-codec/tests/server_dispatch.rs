@@ -8,7 +8,7 @@
 //! is correct, without re-proving the codec.
 
 use tango_codec::cdr::{Cdr, CdrWriter};
-use tango_codec::generated::{DevState, TangoAny};
+use tango_codec::generated::{DevFailed, DevState, TangoAny};
 use tango_codec::server::{
     dispatch_Device, dispatch_Device_5, Device, Device_2, Device_3, Device_4, Device_5, Dispatch,
 };
@@ -23,26 +23,27 @@ fn encoded<T: Cdr>(v: &T) -> Vec<u8> {
 struct TestDev;
 
 impl Device for TestDev {
-    fn _get_name(&mut self) -> String {
-        "tango/test/1".to_string()
+    fn _get_name(&mut self) -> Result<String, DevFailed> {
+        Ok("tango/test/1".to_string())
     }
-    fn _get_state(&mut self) -> DevState {
-        DevState::RUNNING
+    fn _get_state(&mut self) -> Result<DevState, DevFailed> {
+        Ok(DevState::RUNNING)
     }
     // proves the 1-arg path: the decoded `long` reaches the method.
-    fn black_box(&mut self, a0: i32) -> Vec<String> {
-        vec![format!("n={a0}")]
+    fn black_box(&mut self, a0: i32) -> Result<Vec<String>, DevFailed> {
+        Ok(vec![format!("n={a0}")])
     }
-    fn ping(&mut self) {
+    fn ping(&mut self) -> Result<(), DevFailed> {
         // void op — no return body
+        Ok(())
     }
     // proves the CORBA `any` path: the arg is decoded to a typed `TangoAny`
     // carrier and the typed reply is encoded back to a wire `Any`.
-    fn command_inout(&mut self, a0: String, a1: TangoAny) -> TangoAny {
-        match (a0.as_str(), a1) {
+    fn command_inout(&mut self, a0: String, a1: TangoAny) -> Result<TangoAny, DevFailed> {
+        Ok(match (a0.as_str(), a1) {
             ("double_it", TangoAny::DevLong(n)) => TangoAny::DevLong(n * 2),
             _ => TangoAny::DevVoid,
-        }
+        })
     }
 }
 
@@ -108,8 +109,8 @@ fn unknown_op_is_reported() {
 // ---- inherits delegation: a Device_5 server answering an inherited base op ----
 struct Dev5;
 impl Device for Dev5 {
-    fn _get_name(&mut self) -> String {
-        "dev5".to_string()
+    fn _get_name(&mut self) -> Result<String, DevFailed> {
+        Ok("dev5".to_string())
     }
 }
 impl Device_2 for Dev5 {}

@@ -75,14 +75,133 @@ attribute config or mark it unresolved — a visible rule, never a silent defaul
   projects to a data-carrying `enum TangoAny` (27 variants). Both the variant set
   and each variant's exact wire TypeCode are derived from the oracle
   (`Tango.CDR.any_tags/0` + `any_typecode_bytes/1`, the same source `enc_any/2`
-  uses), emitted as per-variant `const` TypeCode bytes; decode recovers the
-  variant by matching the consumed TypeCode. This collapsed the old `any` seam:
-  the whole `command_inout` family now decodes/encodes typed `TangoAny`. Only the
-  deprecated, recursive `DevPipe*` ops remain on the `Opaque` seam (3 arms).
+  uses), emitted as per-variant `const` TypeCode bytes. Encode emits that constant
+  verbatim; **decode discriminates on the repo id** extracted from the incoming
+  TypeCode (`cdr::any_repo_id`, sourced from `Tango.CDR.any_repo_id/1`) rather than
+  a whole-byte-string match — so a foreign encoder's semantically-equal TypeCode
+  (a different `name`, extra members) still resolves. This collapsed the old `any`
+  seam: the whole `command_inout` family now decodes/encodes typed `TangoAny`. Only
+  the deprecated, recursive `DevPipe*` ops remain on the `Opaque` seam (3 arms).
 - **Server skeleton — low layer.** `Tango.Codegen.RustServer` → `server.rs`; 7
   traits mirroring the Device ladder via supertraits + 7 `dispatch_<Iface>`
   (decode args → call method → encode reply, delegating up the inherits chain).
-  Default `unimplemented!()` bodies; `Dispatch::{Reply|UnknownOp|UnsupportedCodec}`.
+  Default `unimplemented!()` bodies; trait methods return `Result<Ret, DevFailed>`;
+  `Dispatch::{Reply|Fault|Malformed|UnknownOp|UnsupportedCodec}`.
+
+## Runtime hardening — the codec survives hostile input
+
+The hand-written `cdr.rs` runtime and the emitters were hardened so the codec is
+safe against real (untrusted, malformed) network bytes, not just the controlled
+oracle bytes the differential feeds back in. Four fixes, each with its own proof
+in `tests/robustness.rs` + `tests/facade.rs` (the cases the differential
+structurally cannot reach):
+
+- **Fallible decode.** `Cdr::cdr_decode` returns `Result<Self, DecodeError>` — a
+  truncated buffer, a bad enum ordinal / union discriminant, a non-UTF-8 string,
+  or trailing bytes are typed errors, never a panic. Every reader primitive is
+  bounds-checked.
+- **DoS guard.** A `sequence`/`string` length prefix is checked against the bytes
+  that remain *before* allocating (each element needs ≥1 byte), so a crafted
+  4-billion length is rejected with `LengthTooLarge` instead of an OOM
+  `Vec::with_capacity`.
+- **`Any` TypeCode robustness.** Decode matches the repo id (see above), tolerant
+  of a foreign encoder's byte-non-identical TypeCode. *(Still worth a real
+  cppTango `command_inout` capture to validate against a foreign encoder end to
+  end; the brittleness is reduced, not the validation gap closed.)*
+- **Byte order.** `CdrReader`/`CdrWriter` carry a `ByteOrder` (little by default,
+  the Tango wire order — so the differential output is unchanged); a big-endian
+  encapsulation round-trips, honouring the flag GIOP / a TypeCode encapsulation
+  advertises.
+- **Fault path, not panic.** Wire trait methods return `Result<Ret, DevFailed>`;
+  dispatch turns `Ok` into `Reply`, a raised `DevFailed` into `Fault` (an encoded
+  exception body — the GIOP reply-status framing is the transport's job, as for
+  `Reply`), and an arg-decode failure into `Malformed`. The generated facade maps
+  a `ProjectError` (a canonical value that can't satisfy the requested version) to
+  a `DevFailed` via `project_fault` — the honesty of the typed lossy edge is kept
+  all the way to the wire instead of being thrown away by `.expect()`.
+
+## The unification — first cut BUILT (read path)
+
+The canonical/projection layer now exists end to end for the read carriers,
+proven by the commuting square:
+
+- **Authored map → JSON.** `Tango.Semantic.Map` (+ `Semantic.Attribute` /
+  `Semantic.AttributeConfig`) → `semantic/*.map.json`, schema-locked
+  (`schema/tango-semantic.schema.json`, `scripts/check_semantic.py`) and
+  idempotence-tested. The authored part is *thin* — a canonical name + the carrier
+  set; the field superset, presence matrix, and `optional` flags are *derived* by
+  resolving the family against the IR (a field absent in some carrier ⇒ `Option`).
+  `Attribute` ← {`AttributeValue_4`, `_5`} has one `Option` (`data_type`);
+  `AttributeConfig` ← {base, `_2`, `_3`, `_5`} has ten. All edges `direct`/`absent`
+  — no transforms (those are Iteration 2).
+- **Canonical + projections.** `Tango.Codegen.RustCanonical` → `canonical.rs`:
+  the canonical `struct`s + `lift_<Carrier>` (total) + `project_<Carrier>`
+  (`Result`, `Err(ProjectError::Unresolved(field))` on a required `None`).
+- **Facade (payoff).** `Tango.Codegen.RustFacade` → `facade.rs`: `trait TangoDevice`
+  (implement `read_attribute` once) + `Facade<D>` wrapper whose per-version
+  `impl Device_N` adapters project. The concept↔op binding is *derived* (an op
+  returning `seq<Carrier>` for a concept carrier); a wrapper newtype (not a
+  blanket impl) keeps coherence clean beside hand-written device impls.
+- **Proof.** `tests/projection.rs` — transparency V∈{4,5}
+  (`decode→lift→project→encode == oracle`), the lossy up-cast
+  (`project_5(lift_4(x)) == Err(Unresolved("data_type"))`), and the safe down-cast;
+  `tests/facade.rs` — one `MyDev` answering both `read_attributes_4` and `_5`
+  through dispatch. Negative control verified (perturbed `lift` fails the square).
+
+### Iteration 2 — the legacy carriers, via transforms (BUILT)
+
+The whole `Attribute` ladder is now covered. Two edge kinds beyond `direct`/`absent`
+carry the genuinely-authored work, both bottoming out in a hand-written
+`transforms.rs` (the projection-layer parallel to `cdr.rs`):
+
+- **`:via`** — a per-field transform. `AttributeValue_3` matches `_4`/`_5` except
+  its `value` is a raw `any`; the map marks `value` `:via attr_value`, so `lift`/
+  `project` route just that field through `transforms::attr_value_{lift,project}`
+  (and the lift becomes fallible). The `any↔AttrValUnion` map is honestly
+  **partial** — only the array-valued carriers align; scalars/state/encoded are a
+  typed `ProjectError::Unmappable`, the two value models' mismatch made explicit.
+- **`:custom`** — a whole-carrier hand-written transform. Base `AttributeValue`'s
+  flat `dim_x`/`dim_y` (vs `r_dim`/`w_dim`) and missing `err_list`/`data_format`/
+  `data_type` are a structural mismatch, so it is excluded from the superset and
+  its `lift`/`project` are hand-written; the emitter just delegates.
+
+The map extension is small: `via: %{carrier => %{field => transform}}` and
+`custom: [carrier]` (schema v1). Proven in `tests/projection.rs` (now 8): the
+`attr_value` round-trip, the `_3` and base transparency squares, and the legacy
+up-casts as typed `Unresolved`. The facade wires the *whole* ladder — one
+`read_attribute` impl now answers `read_attributes` … `read_attributes_5`.
+
+### Iteration 3 — the write path + command, all four verbs (BUILT)
+
+The facade now binds every attribute-data operation, not just reads. An op's
+*shape* selects one of four adapters (`Tango.Codegen.RustFacade`), each reusing the
+same `lift`/`project` edges:
+
+- **read** — `seq<string>` in, `seq<Carrier>` out: `read_<concept>` then project.
+- **write** — `seq<Carrier>` in, `void` out: **lift** each carrier, `write_<concept>`.
+- **write_read** — `seq<Carrier>` in, `seq<Carrier2>` out: lift in, `write_read_<concept>`,
+  project out — so `write_read_attributes_5`'s `AttributeValue_4`-in / `_5`-out
+  asymmetry falls out for free.
+- **command** — `string` in, `any` out: `command_inout` is already `TangoAny`↔`TangoAny`
+  (its own canonical), a pure pass-through; the extra `DevSource`/`ClntIdent` args
+  are ignored (they belong to the request-context layer, not the data path).
+
+So implementing `write_attribute` once answers `write_attributes`, `_3`, `_4`; and
+`set_attribute_config*` binds too, giving `write_attribute_config` for free. **All
+canonical `TangoDevice` methods now return `Result<_, DevFailed>`** (a real device
+op can fault); a fallible `:via`/`:custom` lift surfaces as a `DevFailed` like a
+projection does. Proven in `tests/facade.rs` (now 6): read over `_4`+`_5`, write,
+write_read (round trip through canonical), command (`TangoAny` doubled), plus the
+unresolved-projection→`Fault` and malformed-body→`Malformed` cases.
+
+Still deferred: **identity (`ClntIdent`)** — deliberately *not* threaded through the
+facade. It is a single union passed as an arg, and (per cppTango) its only consumers
+are the **BlackBox** (per-client request audit) and **locking** — neither built. It
+is request *context*, not a data value, so it belongs at the dispatch/transport
+boundary (where dispatch already decodes it) alongside the op name and, later, the
+GIOP client address — not in the canonical device API. Model it (and its
+normalization) when its consumer exists. Also deferred: **events**; the Elixir
+consumer (retire `DeviceProxy`'s informal version-handling).
 
 ## Direction: mechanical before authored
 
@@ -100,6 +219,16 @@ first. Ordering:
    still null) — small, finite, never fabricated from typecodes. From it the
    canonical model, the `TangoDevice` facade, and the per-version projection
    adapters are all *generated*, proven by the commuting-square test above.
+
+   The *derived input* to this authoring is now built mechanically:
+   **`docs/14-version-deltas.md`** (`Tango.IR.VersionDeltas`,
+   `scripts/version_deltas.exs`) lays out the two facts that are derivable rather
+   than authored — the operation families (11 multi-version, e.g.
+   `read_attributes` × 5) and the per-field carrier deltas (7 evolved structs,
+   e.g. `AttributeValue_3→_4` changes `value: any → AttrValUnion` and adds
+   `data_format`; `_4→_5` adds the lone `data_type`, the canonical "lift can't
+   invent it" case). The report only *states* the deltas; the canonical superset
+   and the lossy rules remain the authored choices, now made against facts.
 
 So: the canonical/projection layer is the goal; `Any` (the last big mechanical
 prerequisite) is now done, so the low layer is fully typed end to end; the

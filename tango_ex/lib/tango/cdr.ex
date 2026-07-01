@@ -599,6 +599,24 @@ defmodule Tango.CDR do
   def any_typecode_bytes(tag) when tag in @any_tags,
     do: enc_typecode(<<>>, tango_alias_tc(tag))
 
+  @doc """
+  The CORBA repository id of a carrier's `Any` TypeCode — its *stable identity*,
+  the same source `any_typecode_bytes/1` builds from. `nil` for `:dev_void` (the
+  `tk_null` carrier has no repo id). Native backends discriminate an incoming
+  `Any` on this rather than the whole TypeCode byte string, so a foreign
+  encoder's semantically-equal-but-not-byte-identical TypeCode still resolves.
+  """
+  def any_repo_id(:dev_void), do: nil
+  def any_repo_id(:dev_state), do: repo_of(dev_state_tc())
+  def any_repo_id(:dev_encoded), do: repo_of(dev_encoded_tc())
+  def any_repo_id(:dev_var_long_string_array), do: repo_of(dev_var_long_string_array_tc())
+  def any_repo_id(:dev_var_double_string_array), do: repo_of(dev_var_double_string_array_tc())
+  def any_repo_id(tag) when tag in @any_tags, do: repo_of(tango_alias_tc(tag))
+
+  defp repo_of({:alias, repo_id, _name, _aliased}), do: repo_id
+  defp repo_of({:enum, repo_id, _name, _members}), do: repo_id
+  defp repo_of({:struct, repo_id, _name, _members}), do: repo_id
+
   # ---- decoders (byte order given) --------------------------------------
   def dec_octet(bin, off) do
     <<_::binary-size(off), v::8, _::binary>> = bin

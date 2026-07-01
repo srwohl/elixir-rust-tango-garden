@@ -215,7 +215,7 @@ defmodule Tango.Codegen.Rust do
 
     decs =
       Enum.map_join(fields, "\n", fn f ->
-        "            #{field_ident(f["name"])}: <#{rust_type(f["type"])} as Cdr>::cdr_decode(r),"
+        "            #{field_ident(f["name"])}: <#{rust_type(f["type"])} as Cdr>::cdr_decode(r)?,"
       end)
 
     """
@@ -227,10 +227,10 @@ defmodule Tango.Codegen.Rust do
         fn cdr_encode(&self, w: &mut CdrWriter) {
     #{encs}
         }
-        fn cdr_decode(r: &mut CdrReader) -> Self {
-            Self {
+        fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+            Ok(Self {
     #{decs}
-            }
+            })
         }
     }\
     """
@@ -256,11 +256,11 @@ defmodule Tango.Codegen.Rust do
         fn cdr_encode(&self, w: &mut CdrWriter) {
             w.u32(*self as u32);
         }
-        fn cdr_decode(r: &mut CdrReader) -> Self {
-            match r.u32() {
+        fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+            Ok(match r.u32()? {
     #{arms}
-                x => panic!("invalid #{ident(name)} ordinal {x}"),
-            }
+                x => return Err(DecodeError::BadEnum { ty: #{inspect(ident(name))}, ordinal: x }),
+            })
         }
     }\
     """
@@ -283,7 +283,7 @@ defmodule Tango.Codegen.Rust do
 
     decs =
       Enum.map_join(cases, "\n", fn c ->
-        "            #{c["label_value"]} => Self::#{variant_ident(c["label"])}(<#{rust_type(c["type"])} as Cdr>::cdr_decode(r)),"
+        "            #{c["label_value"]} => Self::#{variant_ident(c["label"])}(<#{rust_type(c["type"])} as Cdr>::cdr_decode(r)?),"
       end)
 
     """
@@ -297,11 +297,11 @@ defmodule Tango.Codegen.Rust do
     #{encs}
             }
         }
-        fn cdr_decode(r: &mut CdrReader) -> Self {
-            match r.u32() {
+        fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+            Ok(match r.u32()? {
     #{decs}
-                x => panic!("invalid #{ident(name)} discriminant {x}"),
-            }
+                x => return Err(DecodeError::BadUnion { ty: #{inspect(ident(name))}, disc: x }),
+            })
         }
     }\
     """
@@ -314,10 +314,21 @@ defmodule Tango.Codegen.Rust do
   defp tango_any_def do
     tags = Tango.CDR.any_tags()
 
-    consts =
+    # The encode-side TypeCode bytes stay a per-variant constant (unchanged wire
+    # output). Decode discriminates on the *repo id* extracted from the incoming
+    # TypeCode (`cdr::any_repo_id`), not a whole-byte-string match — so a foreign
+    # encoder's semantically-equal TypeCode still resolves to the right variant.
+    tc_consts =
       Enum.map_join(tags, "\n", fn tag ->
         bytes = Tango.CDR.any_typecode_bytes(tag) |> :binary.bin_to_list() |> Enum.join(", ")
         "const #{tc_const(tag)}: &[u8] = &[#{bytes}];"
+      end)
+
+    repo_consts =
+      tags
+      |> Enum.reject(&(Tango.CDR.any_repo_id(&1) == nil))
+      |> Enum.map_join("\n", fn tag ->
+        "const #{repo_const(tag)}: &str = #{inspect(Tango.CDR.any_repo_id(tag))};"
       end)
 
     variants =
@@ -339,25 +350,36 @@ defmodule Tango.Codegen.Rust do
         end
       end)
 
+    # decode arms keyed by repo id; the void carrier (no repo id) is the
+    # `repo.is_none()` case.
+    void_tag = Enum.find(tags, &(Tango.CDR.any_repo_id(&1) == nil))
+
     decs =
       tags
+      |> Enum.reject(&(&1 == void_tag))
       |> Enum.map(fn tag ->
         case @any_payload[tag] do
           nil ->
-            "if tc == #{tc_const(tag)} { Self::#{any_variant(tag)} }"
+            "if repo == Some(#{repo_const(tag)}) { Self::#{any_variant(tag)} }"
 
           ty ->
-            "if tc == #{tc_const(tag)} { Self::#{any_variant(tag)}(<#{ty} as Cdr>::cdr_decode(r)) }"
+            "if repo == Some(#{repo_const(tag)}) { Self::#{any_variant(tag)}(<#{ty} as Cdr>::cdr_decode(r)?) }"
         end
       end)
-      |> Enum.join("\n        else ")
+      |> Enum.join("\n            else ")
+
+    void_arm =
+      if void_tag, do: "if repo.is_none() { Self::#{any_variant(void_tag)} }\n            else ", else: ""
 
     """
-    #{consts}
+    #{tc_consts}
 
-    /// CORBA `any` as the closed set of Tango carriers. Each variant's TypeCode
-    /// constant is derived from the oracle (`Tango.CDR`), so decode recovers the
-    /// variant by matching the consumed TypeCode against the known set.
+    #{repo_consts}
+
+    /// CORBA `any` as the closed set of Tango carriers. Encode emits each variant's
+    /// TypeCode constant verbatim; decode recovers the variant from the *repo id*
+    /// of the incoming TypeCode (`cdr::any_repo_id`), the stable identity — robust
+    /// to a foreign encoder whose TypeCode is not byte-identical to ours.
     #[derive(Debug, Clone, PartialEq)]
     pub enum TangoAny {
     #{variants}
@@ -368,10 +390,12 @@ defmodule Tango.Codegen.Rust do
     #{encs}
             }
         }
-        fn cdr_decode(r: &mut CdrReader) -> Self {
-            let tc = r.any_typecode();
-            #{decs}
-            else { panic!("unknown Any TypeCode: {tc:?}") }
+        fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+            let order = r.order;
+            let tc = r.any_typecode()?;
+            let repo = crate::cdr::any_repo_id(tc, order)?;
+            Ok(#{void_arm}#{decs}
+            else { return Err(DecodeError::UnknownAnyTypeCode) })
         }
     }\
     """
@@ -380,6 +404,7 @@ defmodule Tango.Codegen.Rust do
   # dev_long -> "DevLong"; dev_var_char_array -> "DevVarCharArray".
   defp any_variant(tag), do: tag |> Atom.to_string() |> Macro.camelize()
   defp tc_const(tag), do: "TC_" <> (tag |> Atom.to_string() |> String.upcase())
+  defp repo_const(tag), do: "REPO_" <> (tag |> Atom.to_string() |> String.upcase())
 
   @doc "Stable golden name for the direct `TangoAny` fixture of `tag` (`any/<tag>`)."
   def any_fixture_name(tag), do: "any/#{tag}"
@@ -393,22 +418,27 @@ defmodule Tango.Codegen.Rust do
     // @generated by scripts/gen_rust.exs (Tango.Codegen.Rust) — do not edit.
     #![allow(non_camel_case_types, non_snake_case, dead_code, unused_imports)]
 
-    use crate::cdr::{Cdr, CdrReader, CdrWriter};\
+    use crate::cdr::{Cdr, CdrReader, CdrWriter, DecodeError};\
     """
   end
 
   defp roundtrip(arms) do
     """
     /// Decode the named golden from `bytes`, then re-encode it. The differential
-    /// test asserts the result equals `bytes`. Returns `None` for an uncovered name.
-    pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Vec<u8>> {
-        fn rt<T: Cdr>(bytes: &[u8]) -> Vec<u8> {
+    /// test asserts the result equals `bytes`. Returns `None` for an uncovered
+    /// name, and surfaces a decode failure as `Some(Err(..))` (never a panic).
+    pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, DecodeError>> {
+        fn rt<T: Cdr>(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
             let mut r = CdrReader::new(bytes);
-            let v = T::cdr_decode(&mut r);
-            assert!(r.at_end(), "decode did not consume the whole buffer");
+            let v = T::cdr_decode(&mut r)?;
+            if !r.at_end() {
+                return Err(DecodeError::TrailingBytes {
+                    unconsumed: r.remaining(),
+                });
+            }
             let mut w = CdrWriter::new();
             v.cdr_encode(&mut w);
-            w.into_bytes()
+            Ok(w.into_bytes())
         }
         Some(match name {
     #{Enum.join(arms, "\n")}
@@ -424,7 +454,8 @@ defmodule Tango.Codegen.Rust do
   # ---- identifier sanitation --------------------------------------------
   defp ident(name), do: name
 
-  defp field_ident(name), do: keyword_safe(name)
+  @doc "Rust-safe field identifier for a Tango field name (matches the carrier structs)."
+  def field_ident(name), do: keyword_safe(name)
   defp variant_ident(name), do: keyword_safe(name)
 
   defp keyword_safe(name) when name in @rust_keywords, do: name <> "_"

@@ -51,12 +51,13 @@ fn rust_codec_reproduces_oracle_bytes() {
         let expected = hex_to_bytes(f["hex"].as_str().expect("fixture.hex"));
 
         match generated::roundtrip(name, &expected) {
-            Some(got) if got == expected => covered += 1,
-            Some(got) => failures.push(format!(
+            Some(Ok(got)) if got == expected => covered += 1,
+            Some(Ok(got)) => failures.push(format!(
                 "{name}: byte mismatch\n  expected {}\n  got      {}",
                 hex(&expected),
                 hex(&got)
             )),
+            Some(Err(e)) => failures.push(format!("{name}: decode error {e:?}")),
             None => failures.push(format!("{name}: not covered by generated::roundtrip")),
         }
     }

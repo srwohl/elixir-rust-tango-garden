@@ -1,0 +1,650 @@
+{
+  "canonical": "AttributeConfig",
+  "carriers": [
+    "AttributeConfig",
+    "AttributeConfig_2",
+    "AttributeConfig_3",
+    "AttributeConfig_5"
+  ],
+  "custom": [],
+  "fields": [
+    {
+      "name": "name",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "name",
+        "AttributeConfig_2": "name",
+        "AttributeConfig_3": "name",
+        "AttributeConfig_5": "name"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "writable",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "writable",
+        "AttributeConfig_2": "writable",
+        "AttributeConfig_3": "writable",
+        "AttributeConfig_5": "writable"
+      },
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "READ",
+            "value": 0
+          },
+          {
+            "name": "READ_WITH_WRITE",
+            "value": 1
+          },
+          {
+            "name": "WRITE",
+            "value": 2
+          },
+          {
+            "name": "READ_WRITE",
+            "value": 3
+          },
+          {
+            "name": "WT_UNKNOWN",
+            "value": 4
+          }
+        ],
+        "name": "AttrWriteType",
+        "repo_id": "IDL:Tango/AttrWriteType:1.0"
+      }
+    },
+    {
+      "name": "data_format",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "data_format",
+        "AttributeConfig_2": "data_format",
+        "AttributeConfig_3": "data_format",
+        "AttributeConfig_5": "data_format"
+      },
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "SCALAR",
+            "value": 0
+          },
+          {
+            "name": "SPECTRUM",
+            "value": 1
+          },
+          {
+            "name": "IMAGE",
+            "value": 2
+          },
+          {
+            "name": "FMT_UNKNOWN",
+            "value": 3
+          }
+        ],
+        "name": "AttrDataFormat",
+        "repo_id": "IDL:Tango/AttrDataFormat:1.0"
+      }
+    },
+    {
+      "name": "data_type",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "data_type",
+        "AttributeConfig_2": "data_type",
+        "AttributeConfig_3": "data_type",
+        "AttributeConfig_5": "data_type"
+      },
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "max_dim_x",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "max_dim_x",
+        "AttributeConfig_2": "max_dim_x",
+        "AttributeConfig_3": "max_dim_x",
+        "AttributeConfig_5": "max_dim_x"
+      },
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "max_dim_y",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "max_dim_y",
+        "AttributeConfig_2": "max_dim_y",
+        "AttributeConfig_3": "max_dim_y",
+        "AttributeConfig_5": "max_dim_y"
+      },
+      "type": {
+        "kind": "primitive",
+        "name": "long"
+      }
+    },
+    {
+      "name": "description",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "description",
+        "AttributeConfig_2": "description",
+        "AttributeConfig_3": "description",
+        "AttributeConfig_5": "description"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "label",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "label",
+        "AttributeConfig_2": "label",
+        "AttributeConfig_3": "label",
+        "AttributeConfig_5": "label"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "unit",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "unit",
+        "AttributeConfig_2": "unit",
+        "AttributeConfig_3": "unit",
+        "AttributeConfig_5": "unit"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "standard_unit",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "standard_unit",
+        "AttributeConfig_2": "standard_unit",
+        "AttributeConfig_3": "standard_unit",
+        "AttributeConfig_5": "standard_unit"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "display_unit",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "display_unit",
+        "AttributeConfig_2": "display_unit",
+        "AttributeConfig_3": "display_unit",
+        "AttributeConfig_5": "display_unit"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "format",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "format",
+        "AttributeConfig_2": "format",
+        "AttributeConfig_3": "format",
+        "AttributeConfig_5": "format"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "min_value",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "min_value",
+        "AttributeConfig_2": "min_value",
+        "AttributeConfig_3": "min_value",
+        "AttributeConfig_5": "min_value"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "max_value",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "max_value",
+        "AttributeConfig_2": "max_value",
+        "AttributeConfig_3": "max_value",
+        "AttributeConfig_5": "max_value"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "min_alarm",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": "min_alarm",
+        "AttributeConfig_2": "min_alarm",
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": null
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "max_alarm",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": "max_alarm",
+        "AttributeConfig_2": "max_alarm",
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": null
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "writable_attr_name",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "writable_attr_name",
+        "AttributeConfig_2": "writable_attr_name",
+        "AttributeConfig_3": "writable_attr_name",
+        "AttributeConfig_5": "writable_attr_name"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "extensions",
+      "optional": false,
+      "presence": {
+        "AttributeConfig": "extensions",
+        "AttributeConfig_2": "extensions",
+        "AttributeConfig_3": "extensions",
+        "AttributeConfig_5": "extensions"
+      },
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "level",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": "level",
+        "AttributeConfig_3": "level",
+        "AttributeConfig_5": "level"
+      },
+      "type": {
+        "kind": "enum",
+        "members": [
+          {
+            "name": "OPERATOR",
+            "value": 0
+          },
+          {
+            "name": "EXPERT",
+            "value": 1
+          },
+          {
+            "name": "DL_UNKNOWN",
+            "value": 2
+          }
+        ],
+        "name": "DispLevel",
+        "repo_id": "IDL:Tango/DispLevel:1.0"
+      }
+    },
+    {
+      "name": "att_alarm",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": "att_alarm",
+        "AttributeConfig_5": "att_alarm"
+      },
+      "type": {
+        "fields": [
+          {
+            "name": "min_alarm",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "max_alarm",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "min_warning",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "max_warning",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "delta_t",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "delta_val",
+            "type": {
+              "idl_bound": null,
+              "kind": "string",
+              "profile_bound": null
+            }
+          },
+          {
+            "name": "extensions",
+            "type": {
+              "element": {
+                "idl_bound": null,
+                "kind": "string",
+                "profile_bound": null
+              },
+              "idl_bound": null,
+              "kind": "sequence",
+              "profile_bound": null
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "AttributeAlarm",
+        "repo_id": "IDL:Tango/AttributeAlarm:1.0"
+      }
+    },
+    {
+      "name": "event_prop",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": "event_prop",
+        "AttributeConfig_5": "event_prop"
+      },
+      "type": {
+        "fields": [
+          {
+            "name": "ch_event",
+            "type": {
+              "fields": [
+                {
+                  "name": "rel_change",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "abs_change",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "extensions",
+                  "type": {
+                    "element": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    },
+                    "idl_bound": null,
+                    "kind": "sequence",
+                    "profile_bound": null
+                  }
+                }
+              ],
+              "kind": "struct",
+              "name": "ChangeEventProp",
+              "repo_id": "IDL:Tango/ChangeEventProp:1.0"
+            }
+          },
+          {
+            "name": "per_event",
+            "type": {
+              "fields": [
+                {
+                  "name": "period",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "extensions",
+                  "type": {
+                    "element": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    },
+                    "idl_bound": null,
+                    "kind": "sequence",
+                    "profile_bound": null
+                  }
+                }
+              ],
+              "kind": "struct",
+              "name": "PeriodicEventProp",
+              "repo_id": "IDL:Tango/PeriodicEventProp:1.0"
+            }
+          },
+          {
+            "name": "arch_event",
+            "type": {
+              "fields": [
+                {
+                  "name": "rel_change",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "abs_change",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "period",
+                  "type": {
+                    "idl_bound": null,
+                    "kind": "string",
+                    "profile_bound": null
+                  }
+                },
+                {
+                  "name": "extensions",
+                  "type": {
+                    "element": {
+                      "idl_bound": null,
+                      "kind": "string",
+                      "profile_bound": null
+                    },
+                    "idl_bound": null,
+                    "kind": "sequence",
+                    "profile_bound": null
+                  }
+                }
+              ],
+              "kind": "struct",
+              "name": "ArchiveEventProp",
+              "repo_id": "IDL:Tango/ArchiveEventProp:1.0"
+            }
+          }
+        ],
+        "kind": "struct",
+        "name": "EventProperties",
+        "repo_id": "IDL:Tango/EventProperties:1.0"
+      }
+    },
+    {
+      "name": "sys_extensions",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": "sys_extensions",
+        "AttributeConfig_5": "sys_extensions"
+      },
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "memorized",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": "memorized"
+      },
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    },
+    {
+      "name": "mem_init",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": "mem_init"
+      },
+      "type": {
+        "kind": "primitive",
+        "name": "boolean"
+      }
+    },
+    {
+      "name": "root_attr_name",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": "root_attr_name"
+      },
+      "type": {
+        "idl_bound": null,
+        "kind": "string",
+        "profile_bound": null
+      }
+    },
+    {
+      "name": "enum_labels",
+      "optional": true,
+      "presence": {
+        "AttributeConfig": null,
+        "AttributeConfig_2": null,
+        "AttributeConfig_3": null,
+        "AttributeConfig_5": "enum_labels"
+      },
+      "type": {
+        "element": {
+          "idl_bound": null,
+          "kind": "string",
+          "profile_bound": null
+        },
+        "idl_bound": null,
+        "kind": "sequence",
+        "profile_bound": null
+      }
+    }
+  ],
+  "schema_version": "1",
+  "via": {}
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tango-elixir/schema/tango-semantic.schema.json",
+  "title": "Tango semantic map (canonical projection)",
+  "description": "The authored unification layer (docs/13): one canonical concept resolved over an ordered set of versioned carrier structs. Emitted (resolved) form — the language-neutral artifact the projection codegen consumes. The authored part is just the canonical name + carriers; the field superset, presence matrix, and optional flags are derived from the IR. A field present in every carrier is canonical type T; absent in any carrier is `optional` (Option<T> / unresolved). The per-field `type` is an IR type node (validated by tango-ir.schema.json), reproduced here so the consumer needs no IR access.",
+  "type": "object",
+  "required": ["schema_version", "canonical", "carriers", "via", "custom", "fields"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "canonical": {
+      "description": "the canonical concept name (e.g. \"Attribute\").",
+      "type": "string"
+    },
+    "carriers": {
+      "description": "the superset-defining carrier struct names, in version order. Fields resolve with direct/absent edges unless overridden by `via`.",
+      "type": "array",
+      "minItems": 2,
+      "items": { "type": "string" }
+    },
+    "via": {
+      "description": "per-carrier field overrides: carrier -> { canonical_field -> transform_name }. The field is still present (in the superset) but its value goes through a hand-written transform (transforms.rs), for a field whose type differs from the canonical (e.g. `any` vs a union).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "type": "string" }
+      }
+    },
+    "custom": {
+      "description": "carriers whose whole lift/project is hand-written (a structural mismatch). Excluded from the superset (they conform to it); their transforms live in transforms.rs.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "fields": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/field" }
+    }
+  },
+  "$defs": {
+    "field": {
+      "description": "one canonical field: its IR type node, whether it is optional (absent in some carrier), and the presence matrix mapping each carrier to its field name (or null when the carrier lacks the field).",
+      "type": "object",
+      "required": ["name", "type", "optional", "presence"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "object" },
+        "optional": { "type": "boolean" },
+        "presence": {
+          "type": "object",
+          "minProperties": 2,
+          "additionalProperties": {
+            "oneOf": [{ "type": "null" }, { "type": "string" }]
+          }
+        }
+      }
+    }
+  }
+}
