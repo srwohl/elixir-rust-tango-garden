@@ -1,1 +1,0 @@
-/home/swohl/repo/erlang/tango-elixir/rust/tango-codec/target/debug/libtango_codec.rlib: /home/swohl/repo/erlang/tango-elixir/rust/tango-codec/src/cdr.rs /home/swohl/repo/erlang/tango-elixir/rust/tango-codec/src/generated.rs /home/swohl/repo/erlang/tango-elixir/rust/tango-codec/src/lib.rs /home/swohl/repo/erlang/tango-elixir/rust/tango-codec/src/server.rs
