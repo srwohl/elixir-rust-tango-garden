@@ -183,10 +183,65 @@ impl DeviceProxy {
         let handle = registry::handle_for(&self.host, self.port, version)
             .await
             .map_err(|e| InvokeError::Io(e.to_string()))?;
-        handle
+        let reply = handle
             .invoke(&self.object_key, operation, body)
             .await
-            .map_err(InvokeError::Connection)
+            .map_err(InvokeError::Connection)?;
+        check_reply_status(reply)
+    }
+}
+
+/// Every reply passes through here before an op's `decode_reply` ever sees
+/// it: a GIOP reply whose `reply_status` isn't `NO_EXCEPTION` carries a
+/// fault, not the success body an op's `T: Cdr` expects, and decoding it as
+/// one produces garbage (surfaced live: an unrecognized `get_attribute_config`
+/// wildcard came back as `DevFailed`, which a `Vec<AttributeConfig_5>` decode
+/// misread as a wildly wrong sequence length instead of the real fault —
+/// docs/18a's sibling finding). `USER_EXCEPTION` decodes to the typed
+/// `DevFailed` every op already needs to handle from real devices;
+/// `SYSTEM_EXCEPTION` is CORBA's own exception shape (repo id + minor code +
+/// completion status), vanishingly rare against a Tango peer but still a
+/// typed value, never a panic.
+fn check_reply_status(reply: Reply) -> Result<Reply, InvokeError> {
+    use tango_cdr::Cdr;
+    match reply.reply_status {
+        giop::NO_EXCEPTION => Ok(reply),
+        giop::USER_EXCEPTION => {
+            let mut r = reply.body_reader();
+            let repo_id = String::cdr_decode(&mut r).map_err(InvokeError::Decode)?;
+            // The exception body's shape depends on *which* user exception
+            // this is, not just on reply_status — a `write_attributes*`
+            // failure is `MultiDevFailed` (per-item faults with an index),
+            // never the plain `DevFailed` almost every other op throws.
+            // Assuming `DevFailed` unconditionally here reproduces exactly
+            // the docs/18a bug class (misdecoding one fault shape as
+            // another), just one layer further along.
+            match repo_id.as_str() {
+                "IDL:Tango/DevFailed:1.0" => {
+                    let failed = tango_types::generated::DevFailed::cdr_decode(&mut r)
+                        .map_err(InvokeError::Decode)?;
+                    Err(InvokeError::DevFailed(failed))
+                }
+                "IDL:Tango/MultiDevFailed:1.0" => {
+                    let failed = tango_types::generated::MultiDevFailed::cdr_decode(&mut r)
+                        .map_err(InvokeError::Decode)?;
+                    Err(InvokeError::MultiDevFailed(failed))
+                }
+                other => Err(InvokeError::UnknownException(other.to_string())),
+            }
+        }
+        giop::SYSTEM_EXCEPTION => {
+            let mut r = reply.body_reader();
+            let repo_id = String::cdr_decode(&mut r).map_err(InvokeError::Decode)?;
+            let minor = r.u32().map_err(InvokeError::Decode)?;
+            let completed = r.u32().map_err(InvokeError::Decode)?;
+            Err(InvokeError::SystemException {
+                repo_id,
+                minor,
+                completed,
+            })
+        }
+        other => Err(InvokeError::UnexpectedReplyStatus(other)),
     }
 }
 
@@ -200,6 +255,38 @@ pub enum InvokeError {
     Io(String),
     /// The reply body did not decode as the type an op expected.
     Decode(tango_cdr::DecodeError),
+    /// A canonical value could not be projected to the wire carrier an op
+    /// needs (e.g. writing an attribute whose format this proxy's target
+    /// IDL version cannot express).
+    Project(tango_types::canonical::ProjectError),
+    /// The device answered a request for one item (one attribute name, one
+    /// command) with zero items — a protocol violation, not something to
+    /// index into and panic on.
+    EmptyReply,
+    /// The device raised a Tango exception (`DevFailed`, GIOP
+    /// `USER_EXCEPTION`) instead of answering — the normal shape of "no such
+    /// attribute", "command not allowed in this state", and so on.
+    DevFailed(tango_types::generated::DevFailed),
+    /// The device raised `MultiDevFailed` — the exception the
+    /// `write_attributes*`/`write_read_attributes*` family throws instead of
+    /// `DevFailed`, naming which item(s) in a multi-attribute call failed
+    /// and why (e.g. writing a `READ_WITH_WRITE` attribute directly instead
+    /// of its `writable_attr_name` companion).
+    MultiDevFailed(tango_types::generated::MultiDevFailed),
+    /// A `USER_EXCEPTION` whose repo id names an exception type this client
+    /// has no decoder for.
+    UnknownException(String),
+    /// The peer raised a CORBA system exception (GIOP `SYSTEM_EXCEPTION`),
+    /// not a `DevFailed` — a transport/ORB-level fault rather than a
+    /// device-level one.
+    SystemException {
+        repo_id: String,
+        minor: u32,
+        completed: u32,
+    },
+    /// A GIOP reply status this client has no decoder for (e.g.
+    /// `LOCATION_FORWARD`, never expected on the plain invoke path).
+    UnexpectedReplyStatus(u32),
 }
 
 /// Decode a reply body as `T` — the second half of the choke point (docs/18
@@ -421,6 +508,76 @@ mod tests {
         assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
         let mut r = reply.body_reader();
         assert_eq!(i32::cdr_decode(&mut r).unwrap(), 5);
+
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn invoke_surfaces_a_dev_failed_instead_of_misdecoding_the_exception_body() {
+        use tango_cdr::{ByteOrder, Cdr};
+        use tango_giop::giop::Version;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                if buf.len() >= giop::MSG_HEADER_SIZE {
+                    let header = giop::parse_message_header(&buf).unwrap();
+                    let total = giop::MSG_HEADER_SIZE + header.size as usize;
+                    if buf.len() >= total {
+                        buf.truncate(total);
+                        break;
+                    }
+                }
+                let n = stream.read(&mut chunk).await.unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let parsed = giop::parse_request(&buf).unwrap();
+
+            let reply = giop::encode_reply(
+                Version::V1_0,
+                ByteOrder::Little,
+                parsed.request_id,
+                giop::USER_EXCEPTION,
+                |w| {
+                    "IDL:Tango/DevFailed:1.0".to_string().cdr_encode(w);
+                    tango_types::generated::DevFailed {
+                        errors: vec![tango_types::generated::DevError {
+                            reason: "API_AttrNotFound".to_string(),
+                            severity: tango_types::generated::ErrSeverity::ERR,
+                            desc: "nope attribute not found".to_string(),
+                            origin: "test".to_string(),
+                        }],
+                    }
+                    .cdr_encode(w);
+                },
+            );
+            stream.write_all(&reply).await.unwrap();
+        });
+
+        let dev = DeviceProxy {
+            name: None,
+            type_id: "IDL:Tango/Device_5:1.0".to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            version: (1, 0),
+            object_key: b"sys/tg_test/1".to_vec(),
+            idl_version: Some(5),
+        };
+        let err = dev.invoke(5, "state", &[]).await.unwrap_err();
+        match err {
+            InvokeError::DevFailed(failed) => {
+                assert_eq!(failed.errors.len(), 1);
+                assert_eq!(failed.errors[0].reason, "API_AttrNotFound");
+            }
+            other => panic!("expected DevFailed, got {other:?}"),
+        }
 
         server.await.unwrap();
     }

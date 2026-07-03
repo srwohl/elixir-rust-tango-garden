@@ -4,5 +4,8 @@
 //! choke point that version-gates and shares connections), decode the reply.
 //! No op file touches a connection or the registry directly.
 
+mod attribute;
 mod command;
 mod info;
+
+pub use attribute::ALL_ATTRIBUTES;

@@ -7,3 +7,4 @@ mod registry;
 mod tango_host;
 
 pub use device_proxy::{DeviceProxy, InvokeError, NewError, VersionError};
+pub use ops::ALL_ATTRIBUTES;
