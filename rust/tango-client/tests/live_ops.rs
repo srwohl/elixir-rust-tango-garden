@@ -325,3 +325,162 @@ async fn pipes_round_trip_against_a_live_device() {
         AttrValUnion::ATT_LONG(vec![7])
     );
 }
+
+/// The C5 admin/poll/lock live proof (docs/18): every op in
+/// `admin.rs`/`ops/polling.rs`/`ops/locking.rs` chained end to end against a
+/// real device — `adm_name` resolution, connecting to the resolved admin
+/// device through the Database exactly like any named `DeviceProxy`, and
+/// `command_inout` on it actually reaching `DServer`'s polling/locking
+/// commands (not a fixture).
+///
+/// This TangoTest instance is shared with other live consumers (an hdbpp
+/// archiving pipeline, a Jive session — see `live_sweep.rs`'s module doc), so
+/// both halves clean up immediately after asserting: `poll_command` only if
+/// nothing else already polls the chosen command (skips gracefully on
+/// `API_AlreadyPolled` rather than fighting over someone else's polling),
+/// and `lock` uses cppTango's `MIN_LOCK_VALIDITY` (2s) plus an explicit
+/// `unlock` right after, so the window where this device is exclusively
+/// locked is as short as this test can make it.
+///
+/// `lock`/`unlock(force: false)` needed a real fix to get here (docs/18b):
+/// the admin device's `LockDevice` command faulted with `API_ClientTooOld`
+/// because `ops/command.rs`'s `command_inout` was sending the base
+/// `Device::command_inout` unconditionally. Every admin command
+/// (`AddObjPolling`, `LockDevice`, ...) is dispatched *through*
+/// `command_inout`, not as its own IDL op, and cppTango's server sets its
+/// per-request client-identification flag (`client_addr::client_ident`) only
+/// while decoding `command_inout_4`'s trailing `ClntIdent` argument — a real
+/// cppTango client always sends `command_inout_4` (or `_2`, or base,
+/// version-gated) for literally every command, per `Connection::command_inout`
+/// in `devapi_base.cpp`. This client now does too (`command.rs`'s version
+/// ladder), which is what makes the identification available *within the
+/// same request* that ultimately runs `DServer::lock_device`. (A tempting
+/// but wrong first fix was making `DeviceProxy` cache its connection across
+/// calls, on the theory that identification was connection-scoped — it
+/// isn't: the server resets it before every request, ruling that out. The
+/// connection-caching change stayed anyway since it independently matches
+/// cppTango's own model and docs/18 decision 7's stated intent, but it was
+/// not what unblocked this test.)
+#[tokio::test]
+async fn admin_poll_and_lock_round_trip_against_a_live_device() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!(
+            "skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (docs/18 C5)"
+        );
+        return;
+    };
+
+    // `DeviceProxy::admin()` resolves the admin device through `TANGO_HOST`
+    // env discovery exactly like `DeviceProxy::new(name)` (admin.rs's own
+    // module doc) — there is no `TANGO_LIVE_HOST`-only path for it, unlike
+    // every other live test here that builds a `Database` directly. Safe to
+    // set process-wide for this test's duration: live tests already require
+    // `--test-threads=1` (module doc above), so no other test runs
+    // concurrently and reads a half-set value; the guard restores on drop
+    // even if an assertion below panics.
+    struct TangoHostGuard(Option<String>);
+    impl Drop for TangoHostGuard {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(v) => unsafe { std::env::set_var("TANGO_HOST", v) },
+                None => unsafe { std::env::remove_var("TANGO_HOST") },
+            }
+        }
+    }
+    let previous = std::env::var("TANGO_HOST").ok();
+    // SAFETY: restored by `TangoHostGuard`'s `Drop` before this test returns.
+    unsafe { std::env::set_var("TANGO_HOST", format!("{db_host}:{db_port}")) };
+    let _guard = TangoHostGuard(previous);
+
+    let db = Database::from_corbaloc(&db_host, db_port)
+        .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
+    let ior = db
+        .import_device(&device_name)
+        .await
+        .unwrap_or_else(|e| panic!("import_device({device_name}): {e:?}"));
+    let dev = DeviceProxy::from_ior_str(&ior).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
+
+    // adm_name + admin(): resolves and connects to the real dserver admin
+    // device (e.g. `dserver/TangoTest/test`), not a fixture.
+    let adm_name = dev
+        .adm_name()
+        .await
+        .unwrap_or_else(|e| panic!("adm_name: {e:?}"));
+    assert!(
+        adm_name.starts_with("dserver/"),
+        "admin device name should be dserver/<exec>/<inst>, got {adm_name:?}"
+    );
+    dev.admin()
+        .await
+        .unwrap_or_else(|e| panic!("admin(): {e:?}"));
+
+    // --- polling: AddObjPolling / DevPollStatus / RemObjPolling ---
+    // `State` takes no argument (unlike TangoTest's `DevBoolean`-style echo
+    // commands, which need one and so cannot be polled — a command with an
+    // input argument has nothing for the poller to invoke it with). cppTango
+    // special-cases `State`/`Status` to poll as attributes server-side (see
+    // the module doc's `dserverpoll.cpp` note); still sent with `kind =
+    // "command"` here, matching what a real client always sends.
+    const PROBE_CMD: &str = "State";
+    match dev.poll_command(PROBE_CMD, 3000).await {
+        Ok(()) => {
+            let status = dev
+                .polling_status()
+                .await
+                .unwrap_or_else(|e| panic!("polling_status: {e:?}"));
+            assert!(
+                status
+                    .iter()
+                    .any(|line| line.to_lowercase().contains(&PROBE_CMD.to_lowercase())),
+                "polling_status should list the command we just added: {status:?}"
+            );
+            dev.stop_poll_command(PROBE_CMD)
+                .await
+                .unwrap_or_else(|e| panic!("stop_poll_command: {e:?}"));
+        }
+        Err(tango_client::AdminOpError::Invoke(tango_client::InvokeError::DevFailed(f)))
+            if f.errors.iter().any(|e| e.reason == "API_AlreadyPolled") =>
+        {
+            eprintln!("skip poll_command assertions: {PROBE_CMD} is already polled by another live consumer");
+        }
+        Err(e) => panic!("poll_command({PROBE_CMD}): {e:?}"),
+    }
+
+    // --- locking: LockDevice / DevLockStatus / UnLockDevice ---
+
+    assert!(
+        !dev.is_locked()
+            .await
+            .unwrap_or_else(|e| panic!("is_locked (pre): {e:?}")),
+        "device should not already be locked at the start of this test"
+    );
+
+    dev.lock(2).await.unwrap_or_else(|e| panic!("lock: {e:?}"));
+    assert!(dev
+        .is_locked()
+        .await
+        .unwrap_or_else(|e| panic!("is_locked (post-lock): {e:?}")));
+    assert!(dev
+        .is_locked_by_me()
+        .await
+        .unwrap_or_else(|e| panic!("is_locked_by_me: {e:?}")));
+    let locker = dev
+        .get_locker()
+        .await
+        .unwrap_or_else(|e| panic!("get_locker: {e:?}"))
+        .expect("device should report a locker while locked");
+    assert_eq!(locker.pid, std::process::id());
+
+    let remaining = dev
+        .unlock(false)
+        .await
+        .unwrap_or_else(|e| panic!("unlock: {e:?}"));
+    assert_eq!(
+        remaining, 0,
+        "single lock/unlock pair should fully release it"
+    );
+    assert!(!dev
+        .is_locked()
+        .await
+        .unwrap_or_else(|e| panic!("is_locked (post-unlock): {e:?}")));
+}

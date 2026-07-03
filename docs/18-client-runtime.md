@@ -63,7 +63,14 @@ diseases with different cures:
    servers default to thread-per-connection, so every idle client
    connection is a live thread in someone's device server. A process with
    5000 proxies across 100 servers holds ~100 connections, matching what
-   omniORB-based cppTango clients do.
+   omniORB-based cppTango clients do. This requires each `DeviceProxy` to
+   hold its own claim on the shared actor for its own lifetime, not just
+   for the duration of one call (docs/18b, C5): `device_proxy.rs`'s `conn`
+   field caches a `ConnectionHandle`, populated lazily and evicted only on
+   a connection-level error. A proxy used once and dropped still frees its
+   connection immediately via the registry's `Weak` reaping below — this
+   only matters for a proxy an application holds onto and reuses, which is
+   the pattern the "~100 connections" framing above already assumes.
 
 ## Axis 1 — crate placement (wire vs. driver vs. ergonomics)
 
@@ -278,8 +285,8 @@ runtime.
 | C1 | tango-client connection actor (per endpoint, registry + Weak reaping) + `invoke` choke point (version-gated); two proxies to one endpoint share the actor. | unit tests with a scripted local listener, incl. shared-endpoint case |
 | C2 | First ops: `ops/info.rs` (`ping`/`state`/`status`/`info`) + `ops/command.rs` (`command_inout`); live-proven against TangoTest. Surfaced docs/18a (`TangoAny` decode needed to accept bare primitive TypeCodes). | live state/status/command round-trip |
 | C3 | `db.rs`: `DbDatum ⇄ Any` + `DbImportDevice` decode → `new_by_name` completes (deletes `NameResolutionNotImplemented`). | `DeviceProxy::new("sys/tg_test/1")` live |
-| C4 | `ops/attribute.rs` (`read_attributes_5`, `write_attributes_4`, `write_read`, config) + `ops/pipe.rs`. | live read/write vs TangoTest matrix |
-| C5 | `admin.rs` + thin `polling.rs`/`locking.rs`/`logging.rs`/`properties.rs`. | live poll_command/lock round-trip |
+| C4 | `ops/attribute.rs` (`read_attributes_5`, `write_attributes_4`, `write_read`, config) + `ops/pipe.rs`. Closing `pipe.rs` needed the codegen `recursive_ref` gap closed first (`DevPipeDataElt` embeds itself via `DevVarPipeDataEltArray`) — not a deprecated corner as the generator's comments claimed; TangoTest serves two live pipes. | ✅ live read/write vs TangoTest matrix, incl. both TangoTest pipes |
+| C5 | `admin.rs` + thin `polling.rs`/`locking.rs`/`logging.rs`/`properties.rs`. Surfaced docs/18b (`command_inout` needed cppTango's own version ladder — `command_inout_4`'s `ClntIdent` is what authorizes `LockDevice`, not connection history) and, along the way, a real connection-lifetime gap (`DeviceProxy` now caches its connection for its own lifetime instead of reconnecting every call, matching decision 7's own stated intent). | ✅ live poll_command/lock round-trip |
 | C6 | tango-zmq-events crate: `wire.rs` sans-io + golden tests from BEAM captures (docs/04 corpus). | frame decode matches captures |
 | C7 | `consumer.rs` (zeromq; single socket pair, topic refcount + `SubscriptionId` routing) + rendezvous + `EventStream` (broadcast ring, drain/next/missed). | live change-event from TangoTest via drain() |
 | C8 | `EventSink` + large-array proof: N attributes → one sink, scan-loop drain, heartbeat-loss surfaced as error event. | live multi-subscription drain test |
