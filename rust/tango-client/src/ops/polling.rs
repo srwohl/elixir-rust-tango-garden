@@ -3,16 +3,18 @@
 //! `UpdObjPollingPeriod` `DevPollStatus`), no plumbing of their own beyond
 //! resolving the admin device and this device's own name (docs/18 admin.rs).
 //!
-//! Deliberately not carried over from cppTango: `is_command_polled`/
+//! Not carried over from cppTango, a deliberate scope call (revisited and
+//! confirmed, not just asserted — see docs/18b): `is_command_polled`/
 //! `is_attribute_polled`/`get_command_poll_period`/`get_attribute_poll_period`.
 //! cppTango derives all four by fetching [`DeviceProxy::polling_status`]'s
 //! human-readable text and regex-shaped substring-searching it (`is_polled`
 //! in `devapi_base.cpp`) — a client-side text parser over a display string,
-//! not a separate wire op, and not something to clone blind (docs/18
-//! "ergonomics over cppTango parity": wire fidelity is load-bearing, that
-//! parser is not). `polling_status` itself is exposed verbatim; a caller
-//! wanting a typed answer can parse the (documented, stable) line format
-//! themselves, or this can grow a real parser once it is actually needed.
+//! not a separate wire op (docs/18 "ergonomics over cppTango parity": wire
+//! fidelity is load-bearing, that parser is not) and nothing downstream of
+//! this crate needs it yet. `polling_status` itself is exposed verbatim; a
+//! caller wanting a typed answer can parse the (documented, stable) line
+//! format themselves, or this can grow a real parser once something
+//! actually needs one.
 //!
 //! Also not carried over: cppTango's client-side "is it already polled, Add
 //! vs. Update" auto-detection (same parser, used as a pre-check before
