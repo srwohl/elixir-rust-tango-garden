@@ -7,8 +7,15 @@ publish.workspace = true
 description = "Tango ZMQ event wire format: sans-io frame/body decode, shared by any transport."
 
 [dependencies]
+slotmap = { version = "1.1.1", optional = true }
 tango-cdr = { path = "../tango-cdr" }
 tango-types = { path = "../tango-types" }
+tokio = { version = "1", features = ["sync", "rt"], optional = true }
+zeromq = { version = "0.5.0", default-features = false, features = ["tokio-runtime", "tcp-transport"], optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros"] }
+
+[features]
+tokio = ["dep:tokio", "dep:zeromq", "dep:slotmap"]

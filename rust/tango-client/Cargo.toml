@@ -11,6 +11,7 @@ tango-cdr = { path = "../tango-cdr" }
 tango-types = { path = "../tango-types" }
 tango-giop = { path = "../tango-giop" }
 tango-iiop = { path = "../tango-iiop" }
+tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
 tokio = { version = "1", features = ["net", "sync", "rt", "io-util", "macros"] }
 if-addrs = "0.15.0"
 

@@ -13,9 +13,10 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Weak;
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 use tango_giop::giop;
+use tango_zmq_events::consumer::ConsumerHandle;
 
 use crate::connection::{ConnectionHandle, ConnectionHandleInner};
 
@@ -25,6 +26,25 @@ fn registry() -> &'static Mutex<HashMap<Endpoint, Weak<ConnectionHandleInner>>> 
     static REGISTRY: std::sync::OnceLock<Mutex<HashMap<Endpoint, Weak<ConnectionHandleInner>>>> =
         std::sync::OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The single process-wide ZMQ event consumer (docs/18 decision 6), spawned
+/// on the first `subscribe_event` anywhere in this process and shared by
+/// every later one regardless of which device or server it targets. Unlike
+/// [`handle_for`]'s per-endpoint connections, this is not `Weak`-reaped: one
+/// consumer actor for the process lifetime is the whole point of decision 6
+/// (a real cppTango client keeps its `ZmqEventConsumer` singleton the same
+/// way).
+fn consumer_cell() -> &'static OnceCell<ConsumerHandle> {
+    static CONSUMER: std::sync::OnceLock<OnceCell<ConsumerHandle>> = std::sync::OnceLock::new();
+    CONSUMER.get_or_init(OnceCell::new)
+}
+
+pub(crate) async fn consumer_handle() -> ConsumerHandle {
+    consumer_cell()
+        .get_or_init(|| async { ConsumerHandle::spawn() })
+        .await
+        .clone()
 }
 
 /// Look up a live connection actor for `host:port`, or connect and spawn a
