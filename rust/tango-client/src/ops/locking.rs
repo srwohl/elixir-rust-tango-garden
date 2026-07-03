@@ -9,13 +9,24 @@
 //! past its validity window calls [`DeviceProxy::lock`] again before it
 //! expires; there is no hidden timer.
 //!
-//! Also simplified: [`DeviceProxy::is_locked_by_me`] answers from this
-//! process's pid only. cppTango's version additionally resolves the locker's
-//! IP address against every local network interface to also recognize "my
-//! process, reached through a different network path" — real, but
-//! `ApiUtil::get_ip_from_if`-shaped interface enumeration, not wire fidelity.
-//! [`DeviceProxy::get_locker`] exposes the raw locker info for a caller that
-//! needs that comparison itself.
+//! [`DeviceProxy::is_locked_by_me`] matches cppTango's own
+//! `DeviceProxy::is_locked_by_me` (`devapi_base.cpp`) rather than a same-pid
+//! shortcut: a PID match alone is a **false-positive risk**, not just an
+//! incompleteness — two different hosts can reuse the same PID, and a
+//! same-pid-only check would wrongly report "locked by me" for a lock held
+//! by an unrelated process on another machine. cppTango's actual algorithm,
+//! reproduced here: not locked -> `false`; locker PID != our PID, or the
+//! locker is a Java client (non-zero `java_uuid`) -> `false`; otherwise
+//! parse the locker's host out of the wire's `"giop:tcp:HOST:PORT"` (or
+//! `"giop:tcp:[IPV6]:PORT"`, or `":unix:"`) form (`get_locker_host`) — a
+//! `"localhost"` unix-socket locker is automatically us (same machine, same
+//! PID, nothing more to check); otherwise the parsed host must match one of
+//! *this* machine's own interface addresses (`ApiUtil::get_ip_from_if`,
+//! here `if_addrs`) for a real match. `parse_locker_host` falls back to
+//! treating its whole input as the host when it does not look like that
+//! `"giop:..."` shape (cppTango throws `API_WrongLockingStatus` instead;
+//! lenient parsing over a malformed status string is an ergonomic
+//! divergence, not a wire-fidelity one).
 
 use tango_types::generated::{DevVarLongStringArray, TangoAny};
 
@@ -114,13 +125,25 @@ impl DeviceProxy {
         }))
     }
 
-    /// Whether *this process* holds the lock — a same-pid check only, see
-    /// the module doc for what that leaves out relative to cppTango.
+    /// Whether *this process* holds the lock — cppTango's own algorithm
+    /// (same PID *and* same host), not a same-pid shortcut; see the module
+    /// doc for why the shortcut alone is a false-positive risk, not just an
+    /// incompleteness.
     pub async fn is_locked_by_me(&self) -> Result<bool, AdminOpError> {
-        Ok(match self.get_locker().await? {
-            Some(locker) => locker.pid == std::process::id() && locker.java_uuid == [0, 0, 0, 0],
-            None => false,
-        })
+        let locker = match self.get_locker().await? {
+            Some(l) => l,
+            None => return Ok(false),
+        };
+        if locker.pid != std::process::id() || locker.java_uuid != [0, 0, 0, 0] {
+            return Ok(false);
+        }
+
+        let host = parse_locker_host(&locker.locker_host);
+        if host == "localhost" {
+            return Ok(true);
+        }
+        let host = normalize_ipv4_mapped(&host);
+        Ok(local_ips().contains(&host))
     }
 
     /// `DevLockStatus(device_name) -> {lvalue: [locked, pid, uuid0..3],
@@ -138,6 +161,75 @@ impl DeviceProxy {
             other => Err(AdminOpError::UnexpectedReply(other)),
         }
     }
+}
+
+/// The wire's raw `client_ip` (cppTango's own `client_addr::client_ip`,
+/// e.g. `"giop:tcp:160.103.5.157:32989"` or `"giop:tcp:[::ffff:1.2.3.4]:1"`,
+/// or containing `":unix:"` for a same-machine unix-socket connection) down
+/// to just the host — cppTango's `DeviceProxy::get_locker_host`. Anything
+/// not shaped like a `"giop:..."` address (including a bare host/IP) passes
+/// through unchanged, a deliberately lenient fallback (see the module doc).
+fn parse_locker_host(raw: &str) -> String {
+    if raw.contains(":unix:") {
+        return "localhost".to_string();
+    }
+    if !raw.starts_with("giop:") {
+        return raw.to_string();
+    }
+    // splitn(3, ':') on "giop:tcp:<rest>" keeps every colon inside `<rest>`
+    // together (the host:port or [ipv6]:port tail), rather than splitting on
+    // every colon in the string.
+    let rest = match raw.splitn(3, ':').nth(2) {
+        Some(rest) => rest,
+        None => return raw.to_string(),
+    };
+    if let Some(after_bracket) = rest.strip_prefix('[') {
+        after_bracket.split(']').next().unwrap_or(rest).to_string()
+    } else {
+        rest.rsplit_once(':')
+            .map_or(rest, |(host, _port)| host)
+            .to_string()
+    }
+}
+
+/// `"::ffff:a.b.c.d"` (IPv4-mapped IPv6, RFC 4291 §2.5.5.2) down to plain
+/// `"a.b.c.d"`; anything else passes through unchanged. Not a cppTango
+/// behavior to mirror — a client-side normalization this port needs that
+/// cppTango's own comparison does not, because [`local_ips`] (matching
+/// cppTango's own `get_ip_from_if`) only ever produces bare IPv4 strings,
+/// while a dual-stack listener can report a same-machine peer's
+/// `client_ip` in this mapped form (observed live: a loopback-adjacent
+/// LAN connection through TangoTest came back
+/// `"giop:tcp:[::ffff:192.168.1.48]:52408"`). Skipping this normalization
+/// would make [`DeviceProxy::is_locked_by_me`] wrongly answer `false` for
+/// a lock this same process actually holds, on any dual-stack host — a
+/// correctness gap, not a parity nicety.
+fn normalize_ipv4_mapped(host: &str) -> String {
+    host.parse::<std::net::Ipv6Addr>()
+        .ok()
+        .and_then(|v6| v6.to_ipv4_mapped())
+        .map(|v4| v4.to_string())
+        .unwrap_or_else(|| host.to_string())
+}
+
+/// This machine's own IPv4 interface addresses, as plain dotted-quad
+/// strings — cppTango's `ApiUtil::get_ip_from_if` (`getifaddrs` +
+/// `getnameinfo(..., NI_NUMERICHOST)`, IPv4 only, loopback included). A
+/// query failure (no interfaces readable) yields an empty list rather than
+/// an error: [`DeviceProxy::is_locked_by_me`] treats "found no match" and
+/// "could not check" the same way cppTango's own exception-on-failure
+/// effectively would for this call's purpose — no interfaces to match
+/// against means no interface-based match, not a hard error the caller of
+/// a lock-ownership check should have to handle.
+fn local_ips() -> Vec<String> {
+    if_addrs::get_if_addrs()
+        .into_iter()
+        .flatten()
+        .filter_map(|iface| match iface.ip() {
+            std::net::IpAddr::V4(v4) => Some(v4.to_string()),
+            std::net::IpAddr::V6(_) => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -268,11 +360,14 @@ mod tests {
 
     #[tokio::test]
     async fn get_locker_decodes_a_locked_device_status() {
+        // The wire's real shape (cppTango's `client_addr::client_ip`), not a
+        // bare IP — `get_locker` hands it back verbatim; `is_locked_by_me`
+        // is what parses it (see `parse_locker_host`'s own tests).
         let status = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
             lvalue: vec![1, 4242, 0, 0, 0, 0],
             svalue: vec![
                 "Device test/device/1 is locked".to_string(),
-                "127.0.0.1".to_string(),
+                "giop:tcp:127.0.0.1:32989".to_string(),
                 String::new(),
             ],
         });
@@ -291,7 +386,7 @@ mod tests {
         let locker = locker.expect("device is locked");
         assert_eq!(locker.pid, 4242);
         assert_eq!(locker.java_uuid, [0, 0, 0, 0]);
-        assert_eq!(locker.locker_host, "127.0.0.1");
+        assert_eq!(locker.locker_host, "giop:tcp:127.0.0.1:32989");
     }
 
     #[tokio::test]
@@ -309,5 +404,102 @@ mod tests {
 
         dev_task.await.unwrap();
         assert_eq!(locker, None);
+    }
+
+    #[test]
+    fn parse_locker_host_isolates_the_ip_from_cpptangos_client_ip_shape() {
+        assert_eq!(
+            parse_locker_host("giop:tcp:160.103.5.157:32989"),
+            "160.103.5.157"
+        );
+        assert_eq!(
+            parse_locker_host("giop:tcp:[::ffff:160.103.5.157]:32989"),
+            "::ffff:160.103.5.157"
+        );
+        assert_eq!(parse_locker_host("giop:unix:/tmp/some.sock"), "localhost");
+        // Lenient fallback (see the module doc): not a `"giop:..."` shape at
+        // all, passed through unchanged rather than treated as an error.
+        assert_eq!(parse_locker_host("127.0.0.1"), "127.0.0.1");
+    }
+
+    #[test]
+    fn normalize_ipv4_mapped_unwraps_the_v4_address_and_passes_through_everything_else() {
+        assert_eq!(normalize_ipv4_mapped("::ffff:192.168.1.48"), "192.168.1.48");
+        assert_eq!(normalize_ipv4_mapped("192.168.1.48"), "192.168.1.48");
+        // A genuine (non-mapped) IPv6 address: cppTango's own `get_ip_from_if`
+        // is IPv4-only, so this has nothing to match against either way —
+        // pass through unchanged rather than silently drop information.
+        assert_eq!(normalize_ipv4_mapped("2001:db8::1"), "2001:db8::1");
+    }
+
+    async fn is_locked_by_me_with(status: TangoAny) -> bool {
+        let (_admin_task, dev_task, dev_port) = dev_and_admin_ports(status).await;
+        let dev =
+            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{dev_port}/dev/a/1"))
+                .unwrap();
+        let result = dev.is_locked_by_me().await.expect("is_locked_by_me");
+        dev_task.await.unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn is_locked_by_me_is_false_when_not_locked() {
+        let status = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+            lvalue: vec![0],
+            svalue: vec!["Device test/device/1 is not locked".to_string()],
+        });
+        assert!(!is_locked_by_me_with(status).await);
+    }
+
+    #[tokio::test]
+    async fn is_locked_by_me_is_false_for_a_different_pid_on_the_same_host() {
+        // Same host as this test process, but a locker PID that (almost
+        // certainly) is not ours — proves the PID check still gates the
+        // host comparison, not just an artifact of the host mismatching.
+        let other_pid = std::process::id().wrapping_add(1);
+        let status = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+            lvalue: vec![1, other_pid as i32, 0, 0, 0, 0],
+            svalue: vec![
+                "locked".to_string(),
+                "giop:unix:/tmp/some.sock".to_string(),
+                String::new(),
+            ],
+        });
+        assert!(!is_locked_by_me_with(status).await);
+    }
+
+    #[tokio::test]
+    async fn is_locked_by_me_is_false_for_a_java_locker_even_with_our_pid() {
+        // pid == 0 is cppTango's own "ignore lvalue[1], it's a Java locker"
+        // signal; a non-zero java_uuid must short-circuit to `false` even
+        // if lvalue[1] happened to coincide with our own PID.
+        let status = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+            lvalue: vec![1, std::process::id() as i32, 1, 0, 0, 0],
+            svalue: vec![
+                "locked".to_string(),
+                "giop:unix:/tmp/some.sock".to_string(),
+                "JavaClient".to_string(),
+            ],
+        });
+        assert!(!is_locked_by_me_with(status).await);
+    }
+
+    #[tokio::test]
+    async fn is_locked_by_me_is_true_for_our_pid_over_a_unix_socket() {
+        // A `":unix:"` locker host is `parse_locker_host`'s "localhost"
+        // fast path — true on a PID match alone, no interface enumeration
+        // needed (see the module doc). The interface-enumeration branch
+        // itself (a real, non-`localhost` host matching one of *this*
+        // machine's addresses) is exercised live, not here — see
+        // `tests/live_ops.rs`'s `admin_poll_and_lock_round_trip_against_a_live_device`.
+        let status = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+            lvalue: vec![1, std::process::id() as i32, 0, 0, 0, 0],
+            svalue: vec![
+                "locked".to_string(),
+                "giop:unix:/tmp/some.sock".to_string(),
+                String::new(),
+            ],
+        });
+        assert!(is_locked_by_me_with(status).await);
     }
 }
