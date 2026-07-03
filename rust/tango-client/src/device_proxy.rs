@@ -12,6 +12,7 @@ use tango_iiop::connection::Reply;
 use tango_iiop::ior::{self, IiopProfile, IorError};
 
 use crate::connection;
+use crate::db::{Database, DbError};
 use crate::registry;
 use crate::tango_host::{self, TangoHostError};
 
@@ -37,20 +38,14 @@ pub struct DeviceProxy {
     idl_version: Option<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum NewError {
     Ior(IorError),
     TangoHost(TangoHostError),
     /// The IOR carried no `TAG_INTERNET_IOP` profile to connect to.
     NoIiopProfile,
-    /// Device-name resolution needs the `DbImportDevice` `Any` decode, not
-    /// yet built; construct from an `IOR:`/`corbaloc:` string directly for
-    /// now. Carries the `TANGO_HOST`-resolved Database address, proving
-    /// discovery itself did succeed.
-    NameResolutionNotImplemented {
-        database_host: String,
-        database_port: u16,
-    },
+    /// Device-name resolution through the Database (`DbImportDevice`) failed.
+    Import(DbError),
 }
 
 impl From<IorError> for NewError {
@@ -62,6 +57,12 @@ impl From<IorError> for NewError {
 impl From<TangoHostError> for NewError {
     fn from(e: TangoHostError) -> Self {
         NewError::TangoHost(e)
+    }
+}
+
+impl From<DbError> for NewError {
+    fn from(e: DbError) -> Self {
+        NewError::Import(e)
     }
 }
 
@@ -109,14 +110,15 @@ impl DeviceProxy {
         Ok(Self::from_profile(profile, String::new(), None, None))
     }
 
-    // `_name` is unused until `DbImportDevice` is wired up (docs/17 T10
-    // design notes); the signature already names the eventual real op.
-    async fn new_by_name(_name: &str) -> Result<Self, NewError> {
+    /// Resolve `name` through the `TANGO_HOST` Database's `DbImportDevice`,
+    /// then build the proxy from the returned IOR.
+    async fn new_by_name(name: &str) -> Result<Self, NewError> {
         let (database_host, database_port) = tango_host::tango_host()?;
-        Err(NewError::NameResolutionNotImplemented {
-            database_host,
-            database_port,
-        })
+        let db = Database::from_corbaloc(&database_host, database_port)?;
+        let ior = db.import_device(name).await?;
+        let mut dev = Self::from_ior_str(&ior)?;
+        dev.name = Some(name.to_string());
+        Ok(dev)
     }
 
     fn from_profile(
@@ -358,14 +360,31 @@ mod tests {
         assert_eq!(dev.idl_version(), 5);
     }
 
-    #[test]
-    fn dispatches_a_bare_name_through_tango_host_discovery_not_yet_implemented() {
-        // Whether or not this process has TANGO_HOST set, a device name must
-        // not silently succeed: either discovery itself fails, or it
-        // succeeds and resolution reports itself unimplemented. Either way
-        // it is a typed `Err`, never a panic or a fabricated `Ok`.
-        let result = block_on(DeviceProxy::new("sys/tg_test/1"));
-        assert!(result.is_err(), "device-name resolution is not built yet");
+    #[tokio::test]
+    async fn dispatches_a_bare_name_by_resolving_through_the_database() {
+        // Force a deterministic, this-test-only `TANGO_HOST` (port 1: refused
+        // on loopback, same trick `invoke_rejects_before_touching_the_network_
+        // when_the_device_is_too_old` uses below) instead of trusting whatever
+        // real Database the ambient environment might point at — a bare name
+        // must not silently succeed or hang, and must not depend on the
+        // machine running the tests. No other test in this crate reads or
+        // writes `TANGO_HOST`, so this is not racing anyone.
+        let previous = std::env::var("TANGO_HOST").ok();
+        // SAFETY: restored below before this test returns; not read/written
+        // concurrently by any other test.
+        unsafe { std::env::set_var("TANGO_HOST", "127.0.0.1:1") };
+
+        let result = DeviceProxy::new("sys/tg_test/1").await;
+
+        match previous {
+            Some(v) => unsafe { std::env::set_var("TANGO_HOST", v) },
+            None => unsafe { std::env::remove_var("TANGO_HOST") },
+        }
+
+        assert!(
+            matches!(result, Err(NewError::Import(_))),
+            "expected a Database-import failure against an unreachable TANGO_HOST, got {result:?}"
+        );
     }
 
     #[test]

@@ -41,7 +41,7 @@
 //! not a client bug, the raw wire shape a version-neutral `Attribute` is
 //! supposed to preserve faithfully.
 
-use tango_client::DeviceProxy;
+use tango_client::{Database, DeviceProxy};
 use tango_types::canonical::Attribute;
 use tango_types::generated::{
     AttrDataFormat, AttrQuality, AttrValUnion, AttrWriteType, AttributeDim, TangoAny, TimeVal,
@@ -153,17 +153,13 @@ async fn discovers_and_exercises_every_command_and_attribute() {
         return;
     };
 
-    let db = DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:{db_host}:{db_port}/database"))
+    let db = Database::from_corbaloc(&db_host, db_port)
         .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
-    let reply = db
-        .command_inout("DbImportDevice", TangoAny::DevString(device_name.clone()))
+    let ior = db
+        .import_device(&device_name)
         .await
-        .unwrap_or_else(|e| panic!("DbImportDevice({device_name}): {e:?}"));
-    let TangoAny::DevVarLongStringArray(v) = reply else {
-        panic!("DbImportDevice reply should be a DevVarLongStringArray, got {reply:?}");
-    };
-    let dev =
-        DeviceProxy::from_ior_str(&v.svalue[1]).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
+        .unwrap_or_else(|e| panic!("import_device({device_name}): {e:?}"));
+    let dev = DeviceProxy::from_ior_str(&ior).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
 
     // ---- commands ----
     let commands = dev
