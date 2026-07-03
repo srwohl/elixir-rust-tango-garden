@@ -240,10 +240,110 @@ giop_fixtures = %{
 
 File.write!(Path.join(fixtures_dir, "giop_fixtures.json"), Jason.encode!(giop_fixtures, pretty: true))
 
+# ZMQ event wire fixtures: golden frames from `Tango.Event` (the
+# omniORB/cppTango-proven encoder, docs/04's corpus) for `tango-zmq-events`'s
+# wire.rs decode tests — in particular the DEC0DEC0-padding/alignment path
+# (docs/18-client-runtime.md, C6), exercised with an 8-byte-aligned
+# (`double_scalar`/`double_spectrum`) and a 4-byte-aligned (`long_scalar`)
+# attribute type, plus an error event and a bare heartbeat.
+hex16 = &Base.encode16(&1, case: :lower)
+
+zmq_double_scalar = %{
+  value: {:ATT_DOUBLE, [123_456.789012345]},
+  quality: :ATTR_VALID,
+  data_format: :SCALAR,
+  data_type: 5,
+  time: %{tv_sec: 1_700_000_000, tv_usec: 123_456, tv_nsec: 0},
+  name: "double_scalar",
+  r_dim: %{dim_x: 1, dim_y: 0},
+  w_dim: %{dim_x: 0, dim_y: 0},
+  err_list: []
+}
+
+zmq_long_scalar = %{
+  value: {:ATT_LONG, [42]},
+  quality: :ATTR_VALID,
+  data_format: :SCALAR,
+  data_type: 3,
+  time: %{tv_sec: 1_700_000_001, tv_usec: 0, tv_nsec: 0},
+  name: "long_scalar",
+  r_dim: %{dim_x: 1, dim_y: 0},
+  w_dim: %{dim_x: 0, dim_y: 0},
+  err_list: []
+}
+
+zmq_double_spectrum = %{
+  value: {:ATT_DOUBLE, [1.5, 2.5, 3.5, 4.5]},
+  quality: :ATTR_VALID,
+  data_format: :SPECTRUM,
+  data_type: 5,
+  time: %{tv_sec: 1_700_000_002, tv_usec: 0, tv_nsec: 0},
+  name: "double_spectrum",
+  r_dim: %{dim_x: 4, dim_y: 0},
+  w_dim: %{dim_x: 0, dim_y: 0},
+  err_list: []
+}
+
+zmq_err =
+  Tango.DevFailed.new([
+    %Tango.DevError{
+      reason: "API_AttrNotFound",
+      desc: "no such attribute",
+      origin: "test",
+      severity: :ERR
+    }
+  ])
+
+zmq_event_fixture = fn name, topic, [_topic, endian, call, data] ->
+  %{"name" => name, "topic" => topic, "endian" => hex16.(endian), "call" => hex16.(call), "data" => hex16.(data)}
+end
+
+zmq_event_fixtures = [
+  zmq_event_fixture.(
+    "double_scalar_change",
+    "test/dev/1/double_scalar.idl5_change",
+    Tango.Event.encode_event("test/dev/1/double_scalar.idl5_change", 7, zmq_double_scalar)
+  ),
+  zmq_event_fixture.(
+    "long_scalar_change",
+    "test/dev/1/long_scalar.idl5_change",
+    Tango.Event.encode_event("test/dev/1/long_scalar.idl5_change", 1, zmq_long_scalar)
+  ),
+  zmq_event_fixture.(
+    "double_spectrum_change",
+    "test/dev/1/double_spectrum.idl5_change",
+    Tango.Event.encode_event("test/dev/1/double_spectrum.idl5_change", 3, zmq_double_spectrum)
+  ),
+  zmq_event_fixture.(
+    "error_event",
+    "test/dev/1/double_scalar.idl5_change",
+    Tango.Event.encode_error_event("test/dev/1/double_scalar.idl5_change", 9, zmq_err)
+  )
+]
+
+zmq_heartbeat_fixture =
+  case Tango.Event.encode_heartbeat("test/dev/1.heartbeat") do
+    [topic, endian, call] ->
+      %{
+        "name" => "heartbeat",
+        "topic" => topic,
+        "endian" => hex16.(endian),
+        "call" => hex16.(call),
+        "data" => nil
+      }
+  end
+
+File.write!(
+  Path.join(fixtures_dir, "zmq_event_fixtures.json"),
+  Jason.encode!(zmq_event_fixtures ++ [zmq_heartbeat_fixture], pretty: true)
+)
+
 IO.puts("""
 emitted rust/tango-types/src/generated.rs + rust/fixtures/fixtures.json
   covered: #{length(covered)}  skipped (objref): #{length(skipped)}
   skipped: #{inspect(skipped)}
 emitted rust/tango-giop/src/giop.rs + rust/fixtures/giop_fixtures.json
   giop headers: #{length(giop_covered)}  messages: #{length(giop_messages)}
+emitted rust/fixtures/zmq_event_fixtures.json
+  zmq events: #{length(zmq_event_fixtures) + 1}
 """)

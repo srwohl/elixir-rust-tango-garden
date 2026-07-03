@@ -187,6 +187,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tango-zmq-events"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tango-cdr",
+ "tango-types",
+]
+
+[[package]]
 name = "tokio"
 version = "1.52.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
