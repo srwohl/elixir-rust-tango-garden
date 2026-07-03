@@ -140,6 +140,18 @@ impl ClientConnection {
         request_id
     }
 
+    /// Queue an already-encoded Request frame verbatim, registering the
+    /// `request_id` read back out of it (rather than assigning a fresh one)
+    /// as pending. For replaying a request this connection did not itself
+    /// build — e.g. a captured live frame — so its recorded reply is still
+    /// accepted by the normal [`Event::Reply`] matching path.
+    pub fn submit_raw_request(&mut self, frame: Vec<u8>) -> Result<u32, ConnectionError> {
+        let parsed = giop::parse_request(&frame)?;
+        self.pending.insert(parsed.request_id);
+        self.outbuf.extend_from_slice(&frame);
+        Ok(parsed.request_id)
+    }
+
     /// Bytes to write to the socket, draining the queue. `None` = nothing
     /// pending.
     pub fn poll_transmit(&mut self) -> Option<Vec<u8>> {

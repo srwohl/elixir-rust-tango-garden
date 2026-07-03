@@ -59,6 +59,41 @@ fn submit_request_encodes_a_matching_giop_request() {
 }
 
 #[test]
+fn submit_raw_request_replays_a_frame_this_connection_never_built() {
+    // Encode a request with an arbitrary id, as if captured from another
+    // client, then feed it in verbatim rather than via `submit_request`.
+    let captured_id = 123_456;
+    let frame = giop::encode_request(
+        Version::V1_0,
+        ByteOrder::Little,
+        captured_id,
+        b"sys/database/2",
+        "ping",
+        |_| {},
+    );
+
+    let mut conn = ClientConnection::new(Version::V1_0);
+    let id = conn
+        .submit_raw_request(frame.clone())
+        .expect("submit_raw_request");
+    assert_eq!(id, captured_id);
+    assert_eq!(conn.poll_transmit(), Some(frame));
+
+    let reply = giop::encode_reply(
+        Version::V1_0,
+        ByteOrder::Little,
+        captured_id,
+        giop::NO_EXCEPTION,
+        |_| {},
+    );
+    conn.handle_input(&reply).unwrap();
+    match conn.poll_event() {
+        Some(Event::Reply(reply)) => assert_eq!(reply.request_id, captured_id),
+        other => panic!("expected Reply, got {other:?}"),
+    }
+}
+
+#[test]
 fn unfragmented_reply_completes_immediately() {
     let mut conn = ClientConnection::new(Version::V1_0);
     let id = conn.submit_request(b"sys/tg_test/1", "state", &[]);
