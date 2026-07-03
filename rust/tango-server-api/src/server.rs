@@ -8,32 +8,15 @@
     unused_mut
 )]
 
-use crate::cdr::{Cdr, CdrReader, CdrWriter, DecodeError};
-use crate::generated::*;
+use tango_cdr::{Cdr, CdrReader, CdrWriter, DecodeError};
+pub use tango_giop::Dispatch;
+use tango_types::generated::*;
 
 /// Raw CDR bytes for a slot whose typed codec is not yet generated (CORBA
 /// `any`, or a type reaching the deprecated pipe recursion). The enrichment
 /// seam: a later profile replaces this with a typed value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opaque(pub Vec<u8>);
-
-/// Outcome of a dispatch:
-///   * `Reply` — an encoded reply body;
-///   * `Fault` — an encoded `DevFailed` body: the operation raised a Tango
-///     user exception (the reply-status framing is the transport's job, as it
-///     is for `Reply`);
-///   * `Malformed` — the request arguments failed to decode (hostile / short
-///     body), surfaced as a typed error rather than a panic;
-///   * `UnknownOp` — no such operation on this interface or its parents;
-///   * `UnsupportedCodec` — an operation on the `Opaque` (`any`/pipe) seam.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Dispatch {
-    Reply(Vec<u8>),
-    Fault(Vec<u8>),
-    Malformed(DecodeError),
-    UnknownOp,
-    UnsupportedCodec,
-}
 
 /// Encode any `Cdr` value (a reply or a `DevFailed` fault body) to bytes.
 fn encode_reply<T: Cdr>(v: &T) -> Vec<u8> {

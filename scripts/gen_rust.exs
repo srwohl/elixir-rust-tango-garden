@@ -1,9 +1,9 @@
 # Emit the Rust CORBA-CDR codec (Profile A, unbounded) from the committed IR
 # goldens, plus the cross-language differential fixtures.
 #
-#   * rust/tango-codec/src/generated.rs  — types + Cdr impls + roundtrip dispatch
+#   * rust/tango-types/src/generated.rs  — types + Cdr impls + roundtrip dispatch
 #       (Tango.Codegen.Rust, derived purely from ir/*.ir.json)
-#   * rust/tango-codec/fixtures.json     — [{name, hex}] golden bytes produced by
+#   * rust/fixtures/fixtures.json        — [{name, hex}] golden bytes produced by
 #       Tango.CDR.Interp (the omniORB-validated oracle) over a canonical sample
 #       of each covered type; the Rust differential test decode∘encodes these.
 #
@@ -94,8 +94,14 @@ defmodule GenRust do
 end
 
 root = Path.expand("..", __DIR__)
-out_dir = Path.join([root, "rust", "tango-codec"])
-File.mkdir_p!(Path.join(out_dir, "src"))
+types_dir = Path.join([root, "rust", "tango-types", "src"])
+server_api_dir = Path.join([root, "rust", "tango-server-api", "src"])
+giop_dir = Path.join([root, "rust", "tango-giop", "src"])
+fixtures_dir = Path.join([root, "rust", "fixtures"])
+File.mkdir_p!(types_dir)
+File.mkdir_p!(server_api_dir)
+File.mkdir_p!(giop_dir)
+File.mkdir_p!(fixtures_dir)
 
 # Type goldens only (skip interface IR).
 goldens =
@@ -141,11 +147,11 @@ giop_nodes =
 
 %{source: giop_source, covered: giop_covered} = Tango.Codegen.RustGiop.generate(giop_nodes)
 
-File.write!(Path.join([out_dir, "src", "generated.rs"]), source)
-File.write!(Path.join([out_dir, "src", "server.rs"]), server_source)
-File.write!(Path.join([out_dir, "src", "canonical.rs"]), canonical_source)
-File.write!(Path.join([out_dir, "src", "facade.rs"]), facade_source)
-File.write!(Path.join([out_dir, "src", "giop.rs"]), giop_source)
+File.write!(Path.join(types_dir, "generated.rs"), source)
+File.write!(Path.join(server_api_dir, "server.rs"), server_source)
+File.write!(Path.join(types_dir, "canonical.rs"), canonical_source)
+File.write!(Path.join(server_api_dir, "facade.rs"), facade_source)
+File.write!(Path.join(giop_dir, "giop.rs"), giop_source)
 
 ir_by_name = Map.new(goldens)
 
@@ -154,7 +160,7 @@ fixtures =
    |> Enum.map(fn name -> %{"name" => name, "hex" => GenRust.fixture(ir_by_name[name])} end)) ++
     GenRust.any_fixtures()
 
-File.write!(Path.join(out_dir, "fixtures.json"), Jason.encode!(fixtures, pretty: true))
+File.write!(Path.join(fixtures_dir, "fixtures.json"), Jason.encode!(fixtures, pretty: true))
 
 # GIOP differential fixtures: header goldens (oracle = Tango.CDR.Interp over the
 # same IR) + full-message goldens (oracle = the live-cppTango-proven Tango.GIOP,
@@ -190,12 +196,12 @@ giop_fixtures = %{
   "messages" => giop_messages
 }
 
-File.write!(Path.join(out_dir, "giop_fixtures.json"), Jason.encode!(giop_fixtures, pretty: true))
+File.write!(Path.join(fixtures_dir, "giop_fixtures.json"), Jason.encode!(giop_fixtures, pretty: true))
 
 IO.puts("""
-emitted rust/tango-codec/src/generated.rs + fixtures.json
+emitted rust/tango-types/src/generated.rs + rust/fixtures/fixtures.json
   covered: #{length(covered)}  skipped (any/objref/recursive_ref): #{length(skipped)}
   skipped: #{inspect(skipped)}
-emitted rust/tango-codec/src/giop.rs + giop_fixtures.json
+emitted rust/tango-giop/src/giop.rs + rust/fixtures/giop_fixtures.json
   giop headers: #{length(giop_covered)}  messages: #{length(giop_messages)}
 """)

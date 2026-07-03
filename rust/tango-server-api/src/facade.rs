@@ -7,9 +7,9 @@
     unused_variables
 )]
 
-use crate::canonical::ProjectError;
-use crate::generated::*;
 use crate::server::*;
+use tango_types::canonical::ProjectError;
+use tango_types::generated::*;
 
 /// Map a canonical lift/projection failure to a Tango `DevFailed`. A device that
 /// implements one canonical method is served over every wire version; when a
@@ -41,20 +41,26 @@ fn project_fault(e: ProjectError) -> DevFailed {
 /// every versioned wire operation by lifting requests in and projecting replies.
 pub trait TangoDevice {
     fn command_inout(&mut self, command: &str, argin: TangoAny) -> Result<TangoAny, DevFailed>;
-    fn read_attribute(&mut self, name: &str) -> Result<crate::canonical::Attribute, DevFailed>;
+    fn read_attribute(
+        &mut self,
+        name: &str,
+    ) -> Result<tango_types::canonical::Attribute, DevFailed>;
     fn read_attribute_config(
         &mut self,
         name: &str,
-    ) -> Result<crate::canonical::AttributeConfig, DevFailed>;
-    fn write_attribute(&mut self, value: &crate::canonical::Attribute) -> Result<(), DevFailed>;
+    ) -> Result<tango_types::canonical::AttributeConfig, DevFailed>;
+    fn write_attribute(
+        &mut self,
+        value: &tango_types::canonical::Attribute,
+    ) -> Result<(), DevFailed>;
     fn write_attribute_config(
         &mut self,
-        value: &crate::canonical::AttributeConfig,
+        value: &tango_types::canonical::AttributeConfig,
     ) -> Result<(), DevFailed>;
     fn write_read_attribute(
         &mut self,
-        value: &crate::canonical::Attribute,
-    ) -> Result<crate::canonical::Attribute, DevFailed>;
+        value: &tango_types::canonical::Attribute,
+    ) -> Result<tango_types::canonical::Attribute, DevFailed>;
 }
 
 /// Wraps a canonical `TangoDevice` and implements the versioned wire traits by
@@ -70,7 +76,7 @@ impl<D: TangoDevice> Device for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute_config(n)?;
-                crate::canonical::project_AttributeConfig(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeConfig(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -79,14 +85,14 @@ impl<D: TangoDevice> Device for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute(n)?;
-                crate::canonical::project_AttributeValue(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue(&v).map_err(project_fault)
             })
             .collect()
     }
 
     fn set_attribute_config(&mut self, a0: Vec<AttributeConfig>) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeConfig(c);
+            let value = tango_types::canonical::lift_AttributeConfig(c);
             self.0.write_attribute_config(&value)?;
         }
         Ok(())
@@ -94,7 +100,7 @@ impl<D: TangoDevice> Device for Facade<D> {
 
     fn write_attributes(&mut self, a0: Vec<AttributeValue>) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeValue(c).map_err(project_fault)?;
+            let value = tango_types::canonical::lift_AttributeValue(c).map_err(project_fault)?;
             self.0.write_attribute(&value)?;
         }
         Ok(())
@@ -118,7 +124,7 @@ impl<D: TangoDevice> Device_2 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute_config(n)?;
-                crate::canonical::project_AttributeConfig_2(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeConfig_2(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -131,7 +137,7 @@ impl<D: TangoDevice> Device_2 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute(n)?;
-                crate::canonical::project_AttributeValue(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -145,7 +151,7 @@ impl<D: TangoDevice> Device_3 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute_config(n)?;
-                crate::canonical::project_AttributeConfig_3(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeConfig_3(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -158,14 +164,14 @@ impl<D: TangoDevice> Device_3 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute(n)?;
-                crate::canonical::project_AttributeValue_3(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue_3(&v).map_err(project_fault)
             })
             .collect()
     }
 
     fn set_attribute_config_3(&mut self, a0: Vec<AttributeConfig_3>) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeConfig_3(c);
+            let value = tango_types::canonical::lift_AttributeConfig_3(c);
             self.0.write_attribute_config(&value)?;
         }
         Ok(())
@@ -173,7 +179,7 @@ impl<D: TangoDevice> Device_3 for Facade<D> {
 
     fn write_attributes_3(&mut self, a0: Vec<AttributeValue>) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeValue(c).map_err(project_fault)?;
+            let value = tango_types::canonical::lift_AttributeValue(c).map_err(project_fault)?;
             self.0.write_attribute(&value)?;
         }
         Ok(())
@@ -200,7 +206,7 @@ impl<D: TangoDevice> Device_4 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute(n)?;
-                crate::canonical::project_AttributeValue_4(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue_4(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -211,7 +217,7 @@ impl<D: TangoDevice> Device_4 for Facade<D> {
         _a1: ClntIdent,
     ) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeConfig_3(c);
+            let value = tango_types::canonical::lift_AttributeConfig_3(c);
             self.0.write_attribute_config(&value)?;
         }
         Ok(())
@@ -223,7 +229,7 @@ impl<D: TangoDevice> Device_4 for Facade<D> {
         _a1: ClntIdent,
     ) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeValue_4(c);
+            let value = tango_types::canonical::lift_AttributeValue_4(c);
             self.0.write_attribute(&value)?;
         }
         Ok(())
@@ -236,9 +242,9 @@ impl<D: TangoDevice> Device_4 for Facade<D> {
     ) -> Result<Vec<AttributeValue_4>, DevFailed> {
         a0.iter()
             .map(|c| {
-                let value = crate::canonical::lift_AttributeValue_4(c);
+                let value = tango_types::canonical::lift_AttributeValue_4(c);
                 let out = self.0.write_read_attribute(&value)?;
-                crate::canonical::project_AttributeValue_4(&out).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue_4(&out).map_err(project_fault)
             })
             .collect()
     }
@@ -252,7 +258,7 @@ impl<D: TangoDevice> Device_5 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute_config(n)?;
-                crate::canonical::project_AttributeConfig_5(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeConfig_5(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -266,7 +272,7 @@ impl<D: TangoDevice> Device_5 for Facade<D> {
         a0.iter()
             .map(|n| {
                 let v = self.0.read_attribute(n)?;
-                crate::canonical::project_AttributeValue_5(&v).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue_5(&v).map_err(project_fault)
             })
             .collect()
     }
@@ -277,7 +283,7 @@ impl<D: TangoDevice> Device_5 for Facade<D> {
         _a1: ClntIdent,
     ) -> Result<(), DevFailed> {
         for c in a0.iter() {
-            let value = crate::canonical::lift_AttributeConfig_5(c);
+            let value = tango_types::canonical::lift_AttributeConfig_5(c);
             self.0.write_attribute_config(&value)?;
         }
         Ok(())
@@ -291,9 +297,9 @@ impl<D: TangoDevice> Device_5 for Facade<D> {
     ) -> Result<Vec<AttributeValue_5>, DevFailed> {
         a0.iter()
             .map(|c| {
-                let value = crate::canonical::lift_AttributeValue_4(c);
+                let value = tango_types::canonical::lift_AttributeValue_4(c);
                 let out = self.0.write_read_attribute(&value)?;
-                crate::canonical::project_AttributeValue_5(&out).map_err(project_fault)
+                tango_types::canonical::project_AttributeValue_5(&out).map_err(project_fault)
             })
             .collect()
     }
