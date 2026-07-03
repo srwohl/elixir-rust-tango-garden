@@ -136,6 +136,7 @@ dependencies = [
  "tango-giop",
  "tango-iiop",
  "tango-types",
+ "tokio",
 ]
 
 [[package]]

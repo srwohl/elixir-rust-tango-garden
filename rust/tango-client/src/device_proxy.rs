@@ -7,8 +7,12 @@
 //! name-resolution call are follow-ups — the latter needs the `DbDevImportInfo`
 //! `Any` decode, not yet built (docs/17 T10 design notes).
 
+use tango_giop::giop;
+use tango_iiop::connection::Reply;
 use tango_iiop::ior::{self, IiopProfile, IorError};
 
+use crate::connection;
+use crate::registry;
 use crate::tango_host::{self, TangoHostError};
 
 /// Every modern cppTango device is >= 5; matches `Tango.DeviceProxy`'s
@@ -157,6 +161,43 @@ impl DeviceProxy {
             Err(VersionError { required, actual })
         }
     }
+
+    /// The op-matrix choke point (docs/18 decision 5): every `ops/` file
+    /// calls this and nothing else — no op file touches a connection or
+    /// does its own version-gating. `encode args → invoke(op, body,
+    /// min_idl_version) → decode reply`, with the connection actor shared
+    /// across every proxy pointed at the same endpoint (decision 7, via
+    /// [`registry::handle_for`]).
+    pub(crate) async fn invoke(
+        &self,
+        min_idl_version: u8,
+        operation: &str,
+        body: &[u8],
+    ) -> Result<Reply, InvokeError> {
+        self.require_version(min_idl_version)
+            .map_err(InvokeError::Version)?;
+        let version = giop::Version {
+            major: self.version.0,
+            minor: self.version.1,
+        };
+        let handle = registry::handle_for(&self.host, self.port, version)
+            .await
+            .map_err(|e| InvokeError::Io(e.to_string()))?;
+        handle
+            .invoke(&self.object_key, operation, body)
+            .await
+            .map_err(InvokeError::Connection)
+    }
+}
+
+/// A failure from the [`DeviceProxy::invoke`] choke point: either this
+/// proxy's device is too old for the operation, or the connection/transport
+/// itself failed.
+#[derive(Debug, Clone)]
+pub enum InvokeError {
+    Version(VersionError),
+    Connection(connection::InvokeError),
+    Io(String),
 }
 
 #[cfg(test)]
@@ -293,5 +334,85 @@ mod tests {
                 actual: 5
             })
         );
+    }
+
+    #[tokio::test]
+    async fn invoke_rejects_before_touching_the_network_when_the_device_is_too_old() {
+        // Port 1 would refuse any real connection attempt; if the version
+        // gate did not short-circuit before the registry lookup, this would
+        // hang or fail with a connection error instead of `Version`.
+        let dev = DeviceProxy {
+            name: None,
+            type_id: "IDL:Tango/Device_3:1.0".to_string(),
+            host: "127.0.0.1".to_string(),
+            port: 1,
+            version: (1, 0),
+            object_key: Vec::new(),
+            idl_version: Some(3),
+        };
+        let err = dev.invoke(5, "state", &[]).await.unwrap_err();
+        assert!(matches!(
+            err,
+            InvokeError::Version(VersionError {
+                required: 5,
+                actual: 3
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn invoke_round_trips_through_the_choke_point_over_a_real_socket() {
+        use tango_cdr::{ByteOrder, Cdr};
+        use tango_giop::giop::{self, Version};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                if buf.len() >= giop::MSG_HEADER_SIZE {
+                    let header = giop::parse_message_header(&buf).unwrap();
+                    let total = giop::MSG_HEADER_SIZE + header.size as usize;
+                    if buf.len() >= total {
+                        buf.truncate(total);
+                        break;
+                    }
+                }
+                let n = stream.read(&mut chunk).await.unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let parsed = giop::parse_request(&buf).unwrap();
+            assert_eq!(parsed.object_key, b"sys/tg_test/1");
+            assert_eq!(parsed.operation, "state");
+            let reply = giop::encode_reply(
+                Version::V1_0,
+                ByteOrder::Little,
+                parsed.request_id,
+                giop::NO_EXCEPTION,
+                |w| 5i32.cdr_encode(w),
+            );
+            stream.write_all(&reply).await.unwrap();
+        });
+
+        let dev = DeviceProxy {
+            name: None,
+            type_id: "IDL:Tango/Device_5:1.0".to_string(),
+            host: "127.0.0.1".to_string(),
+            port,
+            version: (1, 0),
+            object_key: b"sys/tg_test/1".to_vec(),
+            idl_version: Some(5),
+        };
+        let reply = dev.invoke(5, "state", &[]).await.expect("invoke");
+        assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
+        let mut r = reply.body_reader();
+        assert_eq!(i32::cdr_decode(&mut r).unwrap(), 5);
+
+        server.await.unwrap();
     }
 }

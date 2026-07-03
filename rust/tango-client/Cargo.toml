@@ -11,3 +11,7 @@ tango-cdr = { path = "../tango-cdr" }
 tango-types = { path = "../tango-types" }
 tango-giop = { path = "../tango-giop" }
 tango-iiop = { path = "../tango-iiop" }
+tokio = { version = "1", features = ["net", "sync", "rt", "io-util", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "sync", "rt-multi-thread", "io-util", "macros"] }
