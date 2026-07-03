@@ -14,7 +14,7 @@ use tango_cdr::{Cdr, CdrWriter};
 use tango_types::canonical::{self, Attribute, AttributeConfig};
 use tango_types::generated::AttributeConfig as WireAttributeConfig;
 use tango_types::generated::{
-    AttributeConfig_2, AttributeConfig_3, AttributeConfig_5, AttributeValue_4, ClntIdent, DevSource,
+    AttributeConfig_2, AttributeConfig_3, AttributeConfig_5, AttributeValue_4, DevSource,
 };
 
 use crate::device_proxy::{decode_reply, DeviceProxy, InvokeError};
@@ -28,10 +28,6 @@ fn all_attributes_wildcard(idl_version: u8) -> &'static str {
     } else {
         "All attributes"
     }
-}
-
-fn clnt_ident() -> ClntIdent {
-    ClntIdent::CPP(std::process::id())
 }
 
 impl DeviceProxy {
@@ -95,7 +91,7 @@ impl DeviceProxy {
         let mut w = CdrWriter::new();
         vec![name.to_string()].cdr_encode(&mut w);
         DevSource::DEV.cdr_encode(&mut w);
-        clnt_ident().cdr_encode(&mut w);
+        super::clnt_ident().cdr_encode(&mut w);
         let body = w.into_bytes();
 
         let reply = self.invoke(5, "read_attributes_5", &body).await?;
@@ -115,7 +111,7 @@ impl DeviceProxy {
 
         let mut w = CdrWriter::new();
         vec![wire].cdr_encode(&mut w);
-        clnt_ident().cdr_encode(&mut w);
+        super::clnt_ident().cdr_encode(&mut w);
         let body = w.into_bytes();
 
         self.invoke(4, "write_attributes_4", &body).await?;

@@ -7,3 +7,13 @@
 mod attribute;
 mod command;
 mod info;
+mod pipe;
+
+/// cppTango's `ClntIdent`: which client-library flavor is calling, sent on
+/// every write-shaped op from `Device_4` onward (attribute writes, pipe
+/// writes, config writes). This client always identifies as `CPP` carrying
+/// the OS process id — the same identity cppTango's own C++ client sends,
+/// and the one every server-side `ClntIdent` decode already expects.
+pub(super) fn clnt_ident() -> tango_types::generated::ClntIdent {
+    tango_types::generated::ClntIdent::CPP(std::process::id())
+}

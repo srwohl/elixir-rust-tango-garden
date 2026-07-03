@@ -34,7 +34,9 @@
 //! arrive that way).
 
 use tango_client::{Database, DeviceProxy};
-use tango_types::generated::TangoAny;
+use tango_types::generated::{
+    AttrValUnion, DevPipeBlob, DevPipeData, DevPipeDataElt, TangoAny, TimeVal,
+};
 
 fn live_env() -> Option<(String, u16, String)> {
     let addr = std::env::var("TANGO_LIVE_HOST")
@@ -200,5 +202,126 @@ async fn get_class_property_round_trips_against_a_live_database_with_no_dummy() 
         !props.properties.contains_key("test_prop_two"),
         "a second consecutive unset class property must decode cleanly too \
          (this is exactly what misaligns if the no-dummy assumption is wrong)"
+    );
+}
+
+/// The C4 pipe live proof (docs/18): TangoTest exposes two real pipes —
+/// `string_long_short_ro` (read-only, three fixed-shape elements) and
+/// `generic_blob_rw` (write-then-read, whatever shape the client last wrote)
+/// — against a peer that actually implements `read_pipe_5`/`write_pipe_5`,
+/// not just a fixture. This is also the first live exercise of the
+/// `recursive_ref` codegen fix: `DevPipeData`'s `data_blob.blob_data` is a
+/// `Vec<DevPipeDataElt>`, and `DevPipeDataElt` embeds itself the same way for
+/// nested blobs.
+#[tokio::test]
+async fn pipes_round_trip_against_a_live_device() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!(
+            "skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (docs/18 C4)"
+        );
+        return;
+    };
+
+    let db = Database::from_corbaloc(&db_host, db_port)
+        .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
+    let ior = db
+        .import_device(&device_name)
+        .await
+        .unwrap_or_else(|e| panic!("import_device({device_name}): {e:?}"));
+    let dev = DeviceProxy::from_ior_str(&ior).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
+
+    let configs = dev
+        .get_pipe_config(&["string_long_short_ro", "generic_blob_rw"])
+        .await
+        .unwrap_or_else(|e| panic!("get_pipe_config: {e:?}"));
+    let names: Vec<&str> = configs.iter().map(|c| c.name.as_str()).collect();
+    assert!(names.contains(&"string_long_short_ro"));
+    assert!(names.contains(&"generic_blob_rw"));
+
+    // Read-only pipe: TangoTest::read_string_long_short_ro always answers
+    // three data elements named FirstDE/SecondDE/ThirdDE (string, long,
+    // short) — a shape proof, not a values proof (the underlying scalars are
+    // server-internal state this test does not own).
+    let ro = dev
+        .read_pipe("string_long_short_ro")
+        .await
+        .unwrap_or_else(|e| panic!("read_pipe(string_long_short_ro): {e:?}"));
+    let elt_names: Vec<&str> = ro
+        .data_blob
+        .blob_data
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(elt_names, vec!["FirstDE", "SecondDE", "ThirdDE"]);
+    assert!(matches!(
+        ro.data_blob.blob_data[0].value,
+        AttrValUnion::ATT_STRING(_)
+    ));
+    assert!(matches!(
+        ro.data_blob.blob_data[1].value,
+        AttrValUnion::ATT_LONG(_)
+    ));
+    assert!(matches!(
+        ro.data_blob.blob_data[2].value,
+        AttrValUnion::ATT_SHORT(_)
+    ));
+
+    // Read-write pipe: write_generic_blob_rw stores the blob verbatim and
+    // read_generic_blob_rw echoes it back element-for-element — the
+    // recursive DevPipeDataElt type actually round-tripping over the wire,
+    // not just decoding a canned fixture.
+    let written = DevPipeData {
+        name: "generic_blob_rw".to_string(),
+        time: TimeVal {
+            tv_sec: 0,
+            tv_usec: 0,
+            tv_nsec: 0,
+        },
+        data_blob: DevPipeBlob {
+            name: "generic_blob_rw".to_string(),
+            blob_data: vec![DevPipeDataElt {
+                name: "rust_pipe_elt".to_string(),
+                value: AttrValUnion::ATT_LONG(vec![424_242]),
+                inner_blob: Vec::new(),
+                inner_blob_name: String::new(),
+            }],
+        },
+    };
+    dev.write_pipe(&written)
+        .await
+        .unwrap_or_else(|e| panic!("write_pipe(generic_blob_rw): {e:?}"));
+
+    let read_back = dev
+        .read_pipe("generic_blob_rw")
+        .await
+        .unwrap_or_else(|e| panic!("read_pipe(generic_blob_rw): {e:?}"));
+    assert_eq!(read_back.data_blob.blob_data.len(), 1);
+    assert_eq!(read_back.data_blob.blob_data[0].name, "rust_pipe_elt");
+    assert_eq!(
+        read_back.data_blob.blob_data[0].value,
+        AttrValUnion::ATT_LONG(vec![424_242])
+    );
+
+    // write_read_pipe_5 in one round trip, a different value so this can't
+    // pass by accident on the previous write's leftover state.
+    let written2 = DevPipeData {
+        data_blob: DevPipeBlob {
+            blob_data: vec![DevPipeDataElt {
+                name: "rust_pipe_elt_2".to_string(),
+                value: AttrValUnion::ATT_LONG(vec![7]),
+                ..written.data_blob.blob_data[0].clone()
+            }],
+            ..written.data_blob.clone()
+        },
+        ..written.clone()
+    };
+    let echoed = dev
+        .write_read_pipe(&written2)
+        .await
+        .unwrap_or_else(|e| panic!("write_read_pipe(generic_blob_rw): {e:?}"));
+    assert_eq!(echoed.data_blob.blob_data[0].name, "rust_pipe_elt_2");
+    assert_eq!(
+        echoed.data_blob.blob_data[0].value,
+        AttrValUnion::ATT_LONG(vec![7])
     );
 }
