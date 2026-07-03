@@ -35,8 +35,17 @@ defmodule Tango.CDR.Interp do
       (atom/string) or its integer `label_value`.
     * **alias** — transparent; the aliased type's contract.
 
-  `objref` / `recursive_ref` are out of scope for the spike (no value path in
-  the differential corpus exercises them) and raise if reached.
+  `objref` is out of scope for the spike (no value path in the differential
+  corpus exercises it) and raises if reached. `recursive_ref` *is* supported,
+  resolved against an environment of `struct`/`exception`/`union`/`enum` nodes
+  keyed by IR name. That environment starts as whatever `refs` the caller
+  passes in (the corpus's `recursive_ref`s are cross-document — e.g.
+  `DevPipeBlob.ir.json`'s `blob_data` field points at `DevPipeDataElt` by
+  name without inlining it, so resolving it needs the *other* golden handed
+  in) and grows as the walk descends past a same-shaped node (so a type that
+  really does self-embed, like `DevPipeDataElt`'s own `inner_blob` field,
+  resolves even with no `refs` at all). A `recursive_ref` naming a type
+  neither `refs` nor the walk itself ever produced still raises.
   """
 
   alias Tango.CDR
@@ -45,63 +54,84 @@ defmodule Tango.CDR.Interp do
   Encode `value` according to IR `node`, appending to `acc`.
 
   `node` may be a bare IR node or a full `Tango.IR.from_module/1` document (the
-  envelope keys are ignored — dispatch is on `"kind"`).
+  envelope keys are ignored — dispatch is on `"kind"`). `refs` seeds the
+  `recursive_ref` resolution environment for cross-document references (see
+  the moduledoc) — pass a `%{type_name => ir_node}` map when `node`'s tree can
+  reference a type it does not itself define.
   """
-  @spec encode(map(), term(), binary()) :: binary()
-  def encode(node, value, acc \\ <<>>)
+  @spec encode(map(), term(), binary(), %{String.t() => map()}) :: binary()
+  def encode(node, value, acc \\ <<>>, refs \\ %{}), do: encode_env(node, value, acc, refs)
+
+  # `env` maps an IR type name to the struct/exception/union/enum node that
+  # defined it — seeded from the caller's `refs` (cross-document references)
+  # and grown as the walk descends past a same-shaped node (self/mutual
+  # references) — see the moduledoc's `recursive_ref` note. Registration
+  # happens here, once, for every node (not duplicated in each clause below).
+  defp encode_env(node, value, acc, env) do
+    encode_kind(node, value, acc, register(node, env))
+  end
 
   # alias is transparent — same bytes as the type it names.
-  def encode(%{"kind" => "alias", "aliased" => inner}, value, acc),
-    do: encode(inner, value, acc)
+  defp encode_kind(%{"kind" => "alias", "aliased" => inner}, value, acc, env),
+    do: encode_env(inner, value, acc, env)
 
-  def encode(%{"kind" => "primitive", "name" => name}, value, acc),
+  defp encode_kind(%{"kind" => "primitive", "name" => name}, value, acc, _env),
     do: enc_primitive(name, value, acc)
 
-  def encode(%{"kind" => k} = _node, value, acc) when k in ["string", "wstring"],
+  defp encode_kind(%{"kind" => k} = _node, value, acc, _env) when k in ["string", "wstring"],
     do: CDR.enc_string(acc, value)
 
-  def encode(%{"kind" => "enum", "members" => members}, value, acc),
+  defp encode_kind(%{"kind" => "enum", "members" => members}, value, acc, _env),
     do: CDR.enc_ulong(acc, enum_ordinal(members, value))
 
-  def encode(%{"kind" => "sequence", "element" => el}, value, acc) do
+  defp encode_kind(%{"kind" => "sequence", "element" => el}, value, acc, env) do
     cond do
       is_binary(value) and primitive?(el, "octet") ->
         CDR.enc_octet_seq(acc, value)
 
       is_list(value) ->
-        Enum.reduce(value, CDR.enc_ulong(acc, length(value)), fn e, a -> encode(el, e, a) end)
+        Enum.reduce(value, CDR.enc_ulong(acc, length(value)), fn e, a ->
+          encode_env(el, e, a, env)
+        end)
 
       true ->
         raise ArgumentError, "sequence expects a list (or binary for octet), got #{inspect(value)}"
     end
   end
 
-  def encode(%{"kind" => "array", "element" => el, "length" => len}, value, acc)
+  defp encode_kind(%{"kind" => "array", "element" => el, "length" => len}, value, acc, env)
       when is_list(value) do
     unless length(value) == len do
       raise ArgumentError, "array expects #{len} elements, got #{length(value)}"
     end
 
-    Enum.reduce(value, acc, fn e, a -> encode(el, e, a) end)
+    Enum.reduce(value, acc, fn e, a -> encode_env(el, e, a, env) end)
   end
 
-  def encode(%{"kind" => k, "fields" => fields}, value, acc)
+  defp encode_kind(%{"kind" => k, "fields" => fields}, value, acc, env)
       when k in ["struct", "exception"] and is_map(value) do
     Enum.reduce(fields, acc, fn %{"name" => n, "type" => t}, a ->
-      encode(t, fetch_field(value, n), a)
+      encode_env(t, fetch_field(value, n), a, env)
     end)
   end
 
-  def encode(%{"kind" => "union", "discriminant" => disc, "cases" => cases}, {sel, inner}, acc) do
+  defp encode_kind(%{"kind" => "union", "discriminant" => disc, "cases" => cases}, {sel, inner}, acc, env) do
     c = find_case(cases, sel)
     # The discriminant is (for Tango) an enum; encode its label_value as the tag,
     # then the selected case body. label_value is already the resolved integer.
-    acc = encode(disc, c["label_value"], acc)
-    encode(c["type"], inner, acc)
+    acc = encode_env(disc, c["label_value"], acc, env)
+    encode_env(c["type"], inner, acc, env)
   end
 
-  def encode(%{"kind" => kind}, _value, _acc) when kind in ["objref", "recursive_ref"],
-    do: raise(ArgumentError, "#{kind} not supported by the CDR interpreter spike")
+  defp encode_kind(%{"kind" => "recursive_ref", "name" => name}, value, acc, env) do
+    case Map.fetch(env, name) do
+      {:ok, resolved} -> encode_env(resolved, value, acc, env)
+      :error -> raise ArgumentError, "recursive_ref to #{inspect(name)}, not in refs or already visited"
+    end
+  end
+
+  defp encode_kind(%{"kind" => "objref"}, _value, _acc, _env),
+    do: raise(ArgumentError, "objref not supported by the CDR interpreter spike")
 
   @doc """
   Decode a `value` according to IR `node`, returning `{value, new_offset}`.
@@ -113,58 +143,73 @@ defmodule Tango.CDR.Interp do
   integer ordinal, unions to `{label, inner}`, structs to field-name-string maps.
   Re-encoding a decoded value reproduces the original bytes (round-trip identity).
   """
-  @spec decode(map(), binary(), non_neg_integer(), CDR.order()) :: {term(), non_neg_integer()}
-  def decode(node, bin, off \\ 0, order \\ :little)
+  @spec decode(map(), binary(), non_neg_integer(), CDR.order(), %{String.t() => map()}) ::
+          {term(), non_neg_integer()}
+  def decode(node, bin, off \\ 0, order \\ :little, refs \\ %{}),
+    do: decode_env(node, bin, off, order, refs)
 
-  def decode(%{"kind" => "alias", "aliased" => inner}, bin, off, order),
-    do: decode(inner, bin, off, order)
+  # Same `env` seeding/growth as `encode_env/4` — see its doc and the
+  # moduledoc's `recursive_ref` note.
+  defp decode_env(node, bin, off, order, env) do
+    decode_kind(node, bin, off, order, register(node, env))
+  end
 
-  def decode(%{"kind" => "primitive", "name" => name}, bin, off, order),
+  defp decode_kind(%{"kind" => "alias", "aliased" => inner}, bin, off, order, env),
+    do: decode_env(inner, bin, off, order, env)
+
+  defp decode_kind(%{"kind" => "primitive", "name" => name}, bin, off, order, _env),
     do: dec_primitive(name, bin, off, order)
 
-  def decode(%{"kind" => k}, bin, off, order) when k in ["string", "wstring"],
+  defp decode_kind(%{"kind" => k}, bin, off, order, _env) when k in ["string", "wstring"],
     do: CDR.dec_string(bin, off, order)
 
-  def decode(%{"kind" => "enum"}, bin, off, order),
+  defp decode_kind(%{"kind" => "enum"}, bin, off, order, _env),
     do: CDR.dec_ulong(bin, off, order)
 
-  def decode(%{"kind" => "sequence", "element" => el}, bin, off, order) do
+  defp decode_kind(%{"kind" => "sequence", "element" => el}, bin, off, order, env) do
     # sequence<octet> decodes to a binary (symmetric with the encoder's binary
     # fast-path and with Tango.CDR.dec_octet_seq); other elements to a list.
     if primitive?(el, "octet") do
       CDR.dec_octet_seq(bin, off, order)
     else
       {len, o} = CDR.dec_ulong(bin, off, order)
-      decode_n(el, bin, o, order, len)
+      decode_n(el, bin, o, order, len, env)
     end
   end
 
-  def decode(%{"kind" => "array", "element" => el, "length" => len}, bin, off, order),
-    do: decode_n(el, bin, off, order, len)
+  defp decode_kind(%{"kind" => "array", "element" => el, "length" => len}, bin, off, order, env),
+    do: decode_n(el, bin, off, order, len, env)
 
-  def decode(%{"kind" => k, "fields" => fields}, bin, off, order)
+  defp decode_kind(%{"kind" => k, "fields" => fields}, bin, off, order, env)
       when k in ["struct", "exception"] do
     Enum.reduce(fields, {%{}, off}, fn %{"name" => n, "type" => t}, {acc, o0} ->
-      {v, o1} = decode(t, bin, o0, order)
+      {v, o1} = decode_env(t, bin, o0, order, env)
       {Map.put(acc, n, v), o1}
     end)
   end
 
-  def decode(%{"kind" => "union", "discriminant" => disc, "cases" => cases}, bin, off, order) do
-    {tag, o} = decode(disc, bin, off, order)
+  defp decode_kind(%{"kind" => "union", "discriminant" => disc, "cases" => cases}, bin, off, order, env) do
+    {tag, o} = decode_env(disc, bin, off, order, env)
     c = find_case(cases, tag)
-    {inner, o2} = decode(c["type"], bin, o, order)
+    {inner, o2} = decode_env(c["type"], bin, o, order, env)
     {{c["label"], inner}, o2}
   end
 
-  def decode(%{"kind" => kind}, _bin, _off, _order) when kind in ["objref", "recursive_ref"],
-    do: raise(ArgumentError, "#{kind} not supported by the CDR interpreter spike")
+  defp decode_kind(%{"kind" => "recursive_ref", "name" => name}, bin, off, order, env) do
+    case Map.fetch(env, name) do
+      {:ok, resolved} -> decode_env(resolved, bin, off, order, env)
+      :error -> raise ArgumentError, "recursive_ref to #{inspect(name)}, not in refs or already visited"
+    end
+  end
+
+  defp decode_kind(%{"kind" => "objref"}, _bin, _off, _order, _env),
+    do: raise(ArgumentError, "objref not supported by the CDR interpreter spike")
 
   # Decode `n` consecutive elements of `el`, threading the offset.
-  defp decode_n(el, bin, off, order, n) do
+  defp decode_n(el, bin, off, order, n, env) do
     {rev, o} =
       Enum.reduce(1..n//1, {[], off}, fn _, {acc, o0} ->
-        {v, o1} = decode(el, bin, o0, order)
+        {v, o1} = decode_env(el, bin, o0, order, env)
         {[v | acc], o1}
       end)
 
@@ -203,6 +248,20 @@ defmodule Tango.CDR.Interp do
   defp enc_primitive(name, _v, _acc), do: raise(ArgumentError, "unmodelled primitive #{name}")
 
   # ---- helpers ----------------------------------------------------------
+
+  # Registers a struct/exception/union/enum node into the `recursive_ref`
+  # resolution env, keyed by its IR name — see the moduledoc. Deliberately
+  # excludes `recursive_ref`/`objref` themselves (both can carry the same
+  # "name" as the type they point to; registering the reference node would
+  # clobber the real definition with a pointer to itself) and excludes
+  # `alias`/`primitive`/`sequence`/`array` (never a valid `recursive_ref`
+  # target in this IR).
+  defp register(%{"kind" => k, "name" => name} = node, env)
+       when k in ["struct", "exception", "union", "enum"],
+       do: Map.put(env, name, node)
+
+  defp register(_node, env), do: env
+
   defp primitive?(%{"kind" => "primitive", "name" => n}, n), do: true
   defp primitive?(_, _), do: false
 

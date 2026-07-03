@@ -13,30 +13,64 @@ defmodule GenRust do
   alias Tango.CDR.Interp
 
   # ---- canonical sample synthesis (mirrors interp_roundtrip_test) --------
-  def sample(%{"kind" => "alias", "aliased" => inner}), do: sample(inner)
-  def sample(%{"kind" => "primitive", "name" => n}), do: sample_primitive(n)
-  def sample(%{"kind" => k}) when k in ["string", "wstring"], do: "x"
-  def sample(%{"kind" => "enum", "members" => [%{"value" => v} | _]}), do: v
+  #
+  # `refs`/`seen` give `recursive_ref` a real, finite value instead of an
+  # always-empty stand-in: `refs` is a `%{name => ir_node}` map for exactly
+  # the names this golden's tree references (`recursive_ref_names/1`,
+  # resolved via `Tango.IR.from_module/1` — cross-document for e.g.
+  # `DevPipeBlob` -> `DevPipeDataElt`, or self for `DevPipeDataElt`'s own
+  # `inner_blob`), and `seen` is the set of names already expanded on this
+  # path, so a name's second occurrence terminates with `[]` instead of
+  # recursing forever. One real nested level is exactly what the Rust
+  # differential fixture needs to prove the codec's recursive-decode path,
+  # not just its shape-matches-at-zero-depth path.
+  def sample(node, refs \\ %{}, seen \\ MapSet.new())
+  def sample(%{"kind" => "alias", "aliased" => inner}, refs, seen), do: sample(inner, refs, seen)
+  def sample(%{"kind" => "primitive", "name" => n}, _refs, _seen), do: sample_primitive(n)
+  def sample(%{"kind" => k}, _refs, _seen) when k in ["string", "wstring"], do: "x"
+  def sample(%{"kind" => "enum", "members" => [%{"value" => v} | _]}, _refs, _seen), do: v
 
-  def sample(%{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}}),
-    do: <<1, 2, 3>>
+  def sample(
+        %{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}},
+        _refs,
+        _seen
+      ),
+      do: <<1, 2, 3>>
 
-  # A recursive sequence (`DevVarPipeDataEltArray`'s self-embed) samples empty:
-  # `sample/1` has no base case for `recursive_ref` itself, and a leaf pipe
-  # element with no nested blob is the realistic shape anyway. `Interp.encode`
-  # never dispatches on the element type for a zero-length sequence, so this
-  # also sidesteps `recursive_ref` being unimplemented in the interpreter.
-  def sample(%{"kind" => "sequence", "element" => %{"kind" => "recursive_ref"}}), do: []
+  def sample(%{"kind" => "sequence", "element" => %{"kind" => "recursive_ref", "name" => name}}, refs, seen) do
+    if MapSet.member?(seen, name) do
+      []
+    else
+      [sample(Map.fetch!(refs, name), refs, MapSet.put(seen, name))]
+    end
+  end
 
-  def sample(%{"kind" => "sequence", "element" => el}), do: [sample(el), sample(el)]
+  def sample(%{"kind" => "sequence", "element" => el}, refs, seen),
+    do: [sample(el, refs, seen), sample(el, refs, seen)]
 
-  def sample(%{"kind" => "array", "element" => el, "length" => len}),
-    do: for(_ <- 1..len//1, do: sample(el))
+  def sample(%{"kind" => "array", "element" => el, "length" => len}, refs, seen),
+    do: for(_ <- 1..len//1, do: sample(el, refs, seen))
 
-  def sample(%{"kind" => k, "fields" => fields}) when k in ["struct", "exception"],
-    do: Map.new(fields, fn %{"name" => n, "type" => t} -> {n, sample(t)} end)
+  def sample(%{"kind" => k, "fields" => fields}, refs, seen) when k in ["struct", "exception"],
+    do: Map.new(fields, fn %{"name" => n, "type" => t} -> {n, sample(t, refs, seen)} end)
 
-  def sample(%{"kind" => "union", "cases" => [c | _]}), do: {c["label"], sample(c["type"])}
+  def sample(%{"kind" => "union", "cases" => [c | _]}, refs, seen),
+    do: {c["label"], sample(c["type"], refs, seen)}
+
+  # Every `recursive_ref` name a golden's tree points at (deduplicated) — see
+  # `sample/3`'s doc.
+  def recursive_ref_names(%{"kind" => "recursive_ref", "name" => n}), do: [n]
+  def recursive_ref_names(%{} = node), do: node |> Map.values() |> Enum.flat_map(&recursive_ref_names/1)
+  def recursive_ref_names(list) when is_list(list), do: Enum.flat_map(list, &recursive_ref_names/1)
+  def recursive_ref_names(_), do: []
+
+  # Resolved from `ir_by_name` — the same committed `ir/*.ir.json` goldens
+  # this script already loaded — rather than `Tango.IR.from_module/1`: this
+  # script's whole point is running off the committed JSON without the
+  # ic-typecode `.beam`s on the code path (unlike the test suite, which has
+  # them via `test_helper.exs` and can call `from_module/1` directly).
+  def refs_for(ir, ir_by_name),
+    do: ir |> recursive_ref_names() |> Enum.uniq() |> Map.new(&{&1, Map.fetch!(ir_by_name, &1)})
 
   defp sample_primitive("boolean"), do: true
   defp sample_primitive("octet"), do: 7
@@ -53,8 +87,9 @@ defmodule GenRust do
   # the dedicated per-variant `any/<tag>` fixtures below).
   defp sample_primitive("any"), do: {:dev_long, -123_456}
 
-  def fixture(ir) do
-    Base.encode16(Interp.encode(ir, sample(ir)), case: :lower)
+  def fixture(ir, ir_by_name \\ %{}) do
+    refs = refs_for(ir, ir_by_name)
+    Base.encode16(Interp.encode(ir, sample(ir, refs), <<>>, refs), case: :lower)
   end
 
   # ---- CORBA Any: one fixture per closed carrier ------------------------
@@ -164,7 +199,7 @@ ir_by_name = Map.new(goldens)
 
 fixtures =
   (covered
-   |> Enum.map(fn name -> %{"name" => name, "hex" => GenRust.fixture(ir_by_name[name])} end)) ++
+   |> Enum.map(fn name -> %{"name" => name, "hex" => GenRust.fixture(ir_by_name[name], ir_by_name)} end)) ++
     GenRust.any_fixtures()
 
 File.write!(Path.join(fixtures_dir, "fixtures.json"), Jason.encode!(fixtures, pretty: true))

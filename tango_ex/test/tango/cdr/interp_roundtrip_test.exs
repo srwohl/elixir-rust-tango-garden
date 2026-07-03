@@ -15,9 +15,18 @@ defmodule Tango.CDR.InterpRoundtripTest do
        assert `Interp.decode` recovers the expected logical value — anchoring the
        round-trip's self-consistency to the known-good wire format.
 
-  Types whose shape includes a node the spike does not model (`any`,
-  `objref`, `recursive_ref`) are skipped and counted, so coverage is explicit
-  rather than silent.
+  A type whose shape includes an `objref` (a CORBA object reference — no
+  value path in this codec) is skipped and counted, so coverage stays
+  explicit rather than silent. `recursive_ref` is *not* skipped: the walk
+  resolves it against `refs`, a `%{name => ir_node}` map built on the fly
+  from exactly the names a given golden's tree references (see
+  `recursive_ref_names/1`) — the same mechanism `Tango.CDR.Interp` itself
+  uses (its moduledoc). `sample/2` bounds the value it synthesizes for a
+  self/mutually-recursive type to one real nested level (`seen` — the set of
+  names already expanded on this path — terminates a name's second
+  occurrence with an empty sequence) specifically so the round-trip actually
+  exercises a non-empty nested case instead of just an empty one that
+  happens to type-check.
   """
   use ExUnit.Case, async: true
 
@@ -25,28 +34,59 @@ defmodule Tango.CDR.InterpRoundtripTest do
   alias Tango.CDR.Interp
 
   @ir_dir Path.expand(Path.join([__DIR__, "..", "..", "..", "..", "ir"]))
-  @unsupported ~w(objref recursive_ref)
+  @unsupported ~w(objref)
 
   # ---- sample-value synthesis (matches the decode output shape) ----------
-  defp sample(%{"kind" => "alias", "aliased" => inner}), do: sample(inner)
-  defp sample(%{"kind" => "primitive", "name" => n}), do: sample_primitive(n)
-  defp sample(%{"kind" => k}) when k in ["string", "wstring"], do: "x"
+  defp sample(node, refs, seen \\ MapSet.new())
+  defp sample(%{"kind" => "alias", "aliased" => inner}, refs, seen), do: sample(inner, refs, seen)
+  defp sample(%{"kind" => "primitive", "name" => n}, _refs, _seen), do: sample_primitive(n)
+  defp sample(%{"kind" => k}, _refs, _seen) when k in ["string", "wstring"], do: "x"
   # enums decode to their integer ordinal; use the first member's value.
-  defp sample(%{"kind" => "enum", "members" => [%{"value" => v} | _]}), do: v
+  defp sample(%{"kind" => "enum", "members" => [%{"value" => v} | _]}, _refs, _seen), do: v
   # sequence<octet> round-trips as a binary (matches the codec).
-  defp sample(%{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}}),
-    do: <<1, 2, 3>>
+  defp sample(
+         %{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}},
+         _refs,
+         _seen
+       ),
+       do: <<1, 2, 3>>
 
-  defp sample(%{"kind" => "sequence", "element" => el}), do: [sample(el), sample(el)]
-  defp sample(%{"kind" => "array", "element" => el, "length" => len}),
-    do: for(_ <- 1..len//1, do: sample(el))
+  # A sequence of a recursive reference: one real nested element the first
+  # time this type name is seen on this path, empty once seen again — see
+  # the moduledoc.
+  defp sample(%{"kind" => "sequence", "element" => %{"kind" => "recursive_ref", "name" => name}}, refs, seen) do
+    if MapSet.member?(seen, name) do
+      []
+    else
+      [sample(Map.fetch!(refs, name), refs, MapSet.put(seen, name))]
+    end
+  end
 
-  defp sample(%{"kind" => k, "fields" => fields}) when k in ["struct", "exception"],
-    do: Map.new(fields, fn %{"name" => n, "type" => t} -> {n, sample(t)} end)
+  defp sample(%{"kind" => "sequence", "element" => el}, refs, seen),
+    do: [sample(el, refs, seen), sample(el, refs, seen)]
+
+  defp sample(%{"kind" => "array", "element" => el, "length" => len}, refs, seen),
+    do: for(_ <- 1..len//1, do: sample(el, refs, seen))
+
+  defp sample(%{"kind" => k, "fields" => fields}, refs, seen) when k in ["struct", "exception"],
+    do: Map.new(fields, fn %{"name" => n, "type" => t} -> {n, sample(t, refs, seen)} end)
 
   # unions decode to {label, inner}; pick the first case.
-  defp sample(%{"kind" => "union", "cases" => [c | _]}),
-    do: {c["label"], sample(c["type"])}
+  defp sample(%{"kind" => "union", "cases" => [c | _]}, refs, seen),
+    do: {c["label"], sample(c["type"], refs, seen)}
+
+  # Every `recursive_ref` name a golden's tree points at (deduplicated),
+  # regardless of whether that name is itself embedded in this tree
+  # (self-reference, e.g. `DevPipeDataElt`) or defined only in a sibling
+  # golden (cross-document reference, e.g. `DevPipeBlob` -> `DevPipeDataElt`)
+  # — either way, `Tango.IR.from_module/1` resolves it by name.
+  defp recursive_ref_names(%{"kind" => "recursive_ref", "name" => n}), do: [n]
+  defp recursive_ref_names(%{} = node), do: node |> Map.values() |> Enum.flat_map(&recursive_ref_names/1)
+  defp recursive_ref_names(list) when is_list(list), do: Enum.flat_map(list, &recursive_ref_names/1)
+  defp recursive_ref_names(_), do: []
+
+  defp refs_for(ir),
+    do: ir |> recursive_ref_names() |> Enum.uniq() |> Map.new(&{&1, Tango.IR.from_module(&1)})
 
   defp sample_primitive("boolean"), do: true
   defp sample_primitive("octet"), do: 7
@@ -80,9 +120,10 @@ defmodule Tango.CDR.InterpRoundtripTest do
 
         case unsupported(ir) do
           [] ->
-            value = sample(ir)
-            bytes = Interp.encode(ir, value)
-            {decoded, off} = Interp.decode(ir, bytes)
+            refs = refs_for(ir)
+            value = sample(ir, refs)
+            bytes = Interp.encode(ir, value, <<>>, refs)
+            {decoded, off} = Interp.decode(ir, bytes, 0, :little, refs)
 
             assert decoded == value
             assert off == byte_size(bytes), "decoder did not consume the whole buffer"
@@ -104,7 +145,7 @@ defmodule Tango.CDR.InterpRoundtripTest do
       # Make the numbers visible in test output.
       IO.puts(
         "\n  [interp coverage] #{length(covered)}/#{length(unquote(type_goldens))} " <>
-          "type goldens round-trip; #{length(skipped)} skipped (objref/recursive_ref): " <>
+          "type goldens round-trip; #{length(skipped)} skipped (objref): " <>
           "#{inspect(Enum.sort(skipped))}"
       )
 
