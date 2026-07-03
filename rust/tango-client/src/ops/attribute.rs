@@ -1,33 +1,47 @@
 //! docs/16 §A "Attribute" — read/write/config, plus the wildcard
-//! `get_attribute_config_5` call that doubles as attribute-name discovery
-//! (the real Tango convention: `get_attribute_config(["All attributes"])`
-//! returns every attribute, confirmed live against TangoTest — cppTango's
-//! `AllAttr` constant, PyTango's `tango.constants.AllAttr`). Wire structs
-//! lift to/project from `tango_types::canonical::Attribute`/
-//! `AttributeConfig`, the same version-neutral shape the server facade
-//! already projects to.
+//! `get_attribute_config` call that doubles as attribute-name discovery
+//! (the real Tango convention: `get_attribute_config([wildcard])` returns
+//! every attribute). Two wildcards exist server-side, one per config shape
+//! — `AllAttr` (`"All attributes"`) for the legacy `AttributeConfig`/`_2`,
+//! `AllAttr_3` (`"All attributes_3"`) for the richer `AttributeConfig_3`/`_5`
+//! (live-verified: `get_attribute_config_5` rejects the former with
+//! `API_AttrNotFound`) — `attribute_list`/`all_attribute_config` pick the
+//! right one internally so callers never need to know it. Wire structs lift
+//! to/project from `tango_types::canonical::Attribute`/`AttributeConfig`,
+//! the same version-neutral shape the server facade already projects to.
 
 use tango_cdr::{Cdr, CdrWriter};
 use tango_types::canonical::{self, Attribute, AttributeConfig};
-use tango_types::generated::{AttributeValue_4, ClntIdent, DevSource};
+use tango_types::generated::AttributeConfig as WireAttributeConfig;
+use tango_types::generated::{
+    AttributeConfig_2, AttributeConfig_3, AttributeConfig_5, AttributeValue_4, ClntIdent, DevSource,
+};
 
 use crate::device_proxy::{decode_reply, DeviceProxy, InvokeError};
 
-/// The special name that means "every attribute" to `get_attribute_config_5`
-/// — cppTango's `AllAttr_3` constant (`"All attributes_3"`), *not* the
-/// plain `AllAttr` (`"All attributes"`, live-verified to be
-/// `API_AttrNotFound` here): the `_3`-suffixed wildcard is what the
-/// `_3`/`_5`-shaped `get_attribute_config_*` overloads actually recognize.
-pub const ALL_ATTRIBUTES: &str = "All attributes_3";
+/// cppTango's `AllAttr_3`/`AllAttr` constants: which wildcard a device's
+/// negotiated IDL version recognizes for "every attribute" (the `_3`-shaped
+/// config wildcard is honoured from `get_attribute_config_3` onward).
+fn all_attributes_wildcard(idl_version: u8) -> &'static str {
+    if idl_version >= 3 {
+        "All attributes_3"
+    } else {
+        "All attributes"
+    }
+}
 
 fn clnt_ident() -> ClntIdent {
     ClntIdent::CPP(std::process::id())
 }
 
 impl DeviceProxy {
-    /// `Device_5::get_attribute_config_5(names)`, lifted to the canonical,
-    /// version-neutral `AttributeConfig`. Pass [`ALL_ATTRIBUTES`] for every
-    /// attribute this device has.
+    /// Attribute config for `names`, at whatever `get_attribute_config*`
+    /// shape this proxy's negotiated IDL version speaks — `_5` down to the
+    /// base `Device::get_attribute_config` — lifted to the canonical,
+    /// version-neutral `AttributeConfig`. Pass the version-appropriate
+    /// wildcard (`all_attributes_wildcard`, used internally by
+    /// [`DeviceProxy::attribute_list`]/[`DeviceProxy::all_attribute_config`])
+    /// for every attribute this device has.
     pub async fn get_attribute_config(
         &self,
         names: &[&str],
@@ -37,16 +51,38 @@ impl DeviceProxy {
         names.cdr_encode(&mut w);
         let body = w.into_bytes();
 
-        let reply = self.invoke(5, "get_attribute_config_5", &body).await?;
-        let wire: Vec<tango_types::generated::AttributeConfig_5> = decode_reply(&reply)?;
-        Ok(wire.iter().map(canonical::lift_AttributeConfig_5).collect())
+        let idl = self.idl_version();
+        if idl >= 5 {
+            let reply = self.invoke(5, "get_attribute_config_5", &body).await?;
+            let wire: Vec<AttributeConfig_5> = decode_reply(&reply)?;
+            Ok(wire.iter().map(canonical::lift_AttributeConfig_5).collect())
+        } else if idl >= 3 {
+            let reply = self.invoke(3, "get_attribute_config_3", &body).await?;
+            let wire: Vec<AttributeConfig_3> = decode_reply(&reply)?;
+            Ok(wire.iter().map(canonical::lift_AttributeConfig_3).collect())
+        } else if idl >= 2 {
+            let reply = self.invoke(2, "get_attribute_config_2", &body).await?;
+            let wire: Vec<AttributeConfig_2> = decode_reply(&reply)?;
+            Ok(wire.iter().map(canonical::lift_AttributeConfig_2).collect())
+        } else {
+            let reply = self.invoke(1, "get_attribute_config", &body).await?;
+            let wire: Vec<WireAttributeConfig> = decode_reply(&reply)?;
+            Ok(wire.iter().map(canonical::lift_AttributeConfig).collect())
+        }
     }
 
-    /// Every attribute name this device has — `get_attribute_config` with
-    /// the [`ALL_ATTRIBUTES`] wildcard, names only.
+    /// Every attribute config this device has — `get_attribute_config` with
+    /// the version-appropriate wildcard.
+    pub async fn all_attribute_config(&self) -> Result<Vec<AttributeConfig>, InvokeError> {
+        self.get_attribute_config(&[all_attributes_wildcard(self.idl_version())])
+            .await
+    }
+
+    /// Every attribute name this device has — [`DeviceProxy::all_attribute_config`],
+    /// names only.
     pub async fn attribute_list(&self) -> Result<Vec<String>, InvokeError> {
         Ok(self
-            .get_attribute_config(&[ALL_ATTRIBUTES])
+            .all_attribute_config()
             .await?
             .into_iter()
             .map(|c| c.name)
@@ -92,17 +128,18 @@ mod tests {
     use super::*;
     use tango_cdr::ByteOrder;
     use tango_giop::giop::{self, Version};
-    use tango_types::generated::{
-        AttrQuality, AttrValUnion, AttributeDim, AttributeValue_5, TimeVal,
-    };
+    use tango_iiop::ior::Ior;
+    use tango_types::generated::{AttrDataFormat, AttrQuality, AttrValUnion, AttrWriteType};
+    use tango_types::generated::{AttributeDim, AttributeValue_5, DispLevel, TimeVal};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
-    // `get_attribute_config`/`attribute_list` are a thin decode-then-lift
-    // wrapper with no branching of their own; the live test
-    // (tests/live_ops.rs-style, docs/18) is the proof for those. These
-    // fixtures cover the two ops with actual logic: `read_attribute`'s
-    // empty-reply guard and `write_attribute`'s project-then-encode path.
+    // `get_attribute_config`'s version ladder is covered by
+    // `get_attribute_config_dispatches_by_idl_version` below (which op each
+    // tier calls); the live test (docs/18) is the proof of full data
+    // fidelity. These other fixtures cover the ops with actual logic:
+    // `read_attribute`'s empty-reply guard and `write_attribute`'s
+    // project-then-encode path.
 
     async fn read_full_message(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Vec<u8> {
         let mut chunk = [0u8; 4096];
@@ -134,7 +171,7 @@ mod tests {
         AttributeValue_5 {
             value: AttrValUnion::ATT_LONG(vec![n]),
             quality: AttrQuality::ATTR_VALID,
-            data_format: tango_types::generated::AttrDataFormat::SCALAR,
+            data_format: AttrDataFormat::SCALAR,
             data_type: 3, // DEV_LONG
             time: TimeVal {
                 tv_sec: 0,
@@ -146,6 +183,194 @@ mod tests {
             w_dim: AttributeDim { dim_x: 0, dim_y: 0 },
             err_list: Vec::new(),
         }
+    }
+
+    // Minimal-but-valid literals for each config shape the ladder can hit —
+    // only `name` varies, so a config decoded from the "wrong" tier's reply
+    // still looks wrong by name, proving which op actually ran.
+    fn minimal_config(name: &str) -> WireAttributeConfig {
+        WireAttributeConfig {
+            name: name.to_string(),
+            writable: AttrWriteType::READ,
+            data_format: AttrDataFormat::SCALAR,
+            data_type: 3,
+            max_dim_x: 1,
+            max_dim_y: 0,
+            description: String::new(),
+            label: String::new(),
+            unit: String::new(),
+            standard_unit: String::new(),
+            display_unit: String::new(),
+            format: String::new(),
+            min_value: String::new(),
+            max_value: String::new(),
+            min_alarm: String::new(),
+            max_alarm: String::new(),
+            writable_attr_name: String::new(),
+            extensions: Vec::new(),
+        }
+    }
+
+    fn minimal_config_2(name: &str) -> AttributeConfig_2 {
+        let c = minimal_config(name);
+        AttributeConfig_2 {
+            name: c.name,
+            writable: c.writable,
+            data_format: c.data_format,
+            data_type: c.data_type,
+            max_dim_x: c.max_dim_x,
+            max_dim_y: c.max_dim_y,
+            description: c.description,
+            label: c.label,
+            unit: c.unit,
+            standard_unit: c.standard_unit,
+            display_unit: c.display_unit,
+            format: c.format,
+            min_value: c.min_value,
+            max_value: c.max_value,
+            min_alarm: c.min_alarm,
+            max_alarm: c.max_alarm,
+            writable_attr_name: c.writable_attr_name,
+            level: DispLevel::OPERATOR,
+            extensions: c.extensions,
+        }
+    }
+
+    fn minimal_config_3(name: &str) -> AttributeConfig_3 {
+        let c2 = minimal_config_2(name);
+        AttributeConfig_3 {
+            name: c2.name,
+            writable: c2.writable,
+            data_format: c2.data_format,
+            data_type: c2.data_type,
+            max_dim_x: c2.max_dim_x,
+            max_dim_y: c2.max_dim_y,
+            description: c2.description,
+            label: c2.label,
+            unit: c2.unit,
+            standard_unit: c2.standard_unit,
+            display_unit: c2.display_unit,
+            format: c2.format,
+            min_value: c2.min_value,
+            max_value: c2.max_value,
+            writable_attr_name: c2.writable_attr_name,
+            level: c2.level,
+            att_alarm: tango_types::generated::AttributeAlarm {
+                min_alarm: String::new(),
+                max_alarm: String::new(),
+                min_warning: String::new(),
+                max_warning: String::new(),
+                delta_t: String::new(),
+                delta_val: String::new(),
+                extensions: Vec::new(),
+            },
+            event_prop: tango_types::generated::EventProperties {
+                ch_event: tango_types::generated::ChangeEventProp {
+                    rel_change: String::new(),
+                    abs_change: String::new(),
+                    extensions: Vec::new(),
+                },
+                per_event: tango_types::generated::PeriodicEventProp {
+                    period: String::new(),
+                    extensions: Vec::new(),
+                },
+                arch_event: tango_types::generated::ArchiveEventProp {
+                    rel_change: String::new(),
+                    abs_change: String::new(),
+                    period: String::new(),
+                    extensions: Vec::new(),
+                },
+            },
+            extensions: c2.extensions,
+            sys_extensions: Vec::new(),
+        }
+    }
+
+    fn minimal_config_5(name: &str) -> AttributeConfig_5 {
+        let c3 = minimal_config_3(name);
+        AttributeConfig_5 {
+            name: c3.name,
+            writable: c3.writable,
+            data_format: c3.data_format,
+            data_type: c3.data_type,
+            memorized: false,
+            mem_init: false,
+            max_dim_x: c3.max_dim_x,
+            max_dim_y: c3.max_dim_y,
+            description: c3.description,
+            label: c3.label,
+            unit: c3.unit,
+            standard_unit: c3.standard_unit,
+            display_unit: c3.display_unit,
+            format: c3.format,
+            min_value: c3.min_value,
+            max_value: c3.max_value,
+            writable_attr_name: c3.writable_attr_name,
+            level: c3.level,
+            root_attr_name: String::new(),
+            enum_labels: Vec::new(),
+            att_alarm: c3.att_alarm,
+            event_prop: c3.event_prop,
+            extensions: c3.extensions,
+            sys_extensions: c3.sys_extensions,
+        }
+    }
+
+    /// Proves the ladder in `get_attribute_config` calls the op matching
+    /// this proxy's negotiated `idl_version` — `_5` down to the unsuffixed
+    /// base op — rather than always reaching for `_5`.
+    #[tokio::test]
+    async fn get_attribute_config_dispatches_by_idl_version() {
+        async fn check(idl_version: u8, expect_op: &'static str) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let expect_op_owned = expect_op.to_string();
+
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let frame = read_full_message(&mut stream, &mut buf).await;
+                let req = giop::parse_request(&frame).unwrap();
+                assert_eq!(req.operation, expect_op_owned);
+
+                let reply = match req.operation.as_str() {
+                    "get_attribute_config_5" => reply_for(req.request_id, |w| {
+                        vec![minimal_config_5("x")].cdr_encode(w)
+                    }),
+                    "get_attribute_config_3" => reply_for(req.request_id, |w| {
+                        vec![minimal_config_3("x")].cdr_encode(w)
+                    }),
+                    "get_attribute_config_2" => reply_for(req.request_id, |w| {
+                        vec![minimal_config_2("x")].cdr_encode(w)
+                    }),
+                    "get_attribute_config" => {
+                        reply_for(req.request_id, |w| vec![minimal_config("x")].cdr_encode(w))
+                    }
+                    other => panic!("unexpected op {other}"),
+                };
+                stream.write_all(&reply).await.unwrap();
+            });
+
+            let ior_str = Ior::build_versioned(
+                format!("IDL:Tango/Device_{idl_version}:1.0"),
+                "127.0.0.1",
+                port,
+                b"dev/a/1".to_vec(),
+                (1, 0),
+            )
+            .encode();
+            let dev = DeviceProxy::from_ior_str(&ior_str).unwrap();
+            let got = dev.get_attribute_config(&["x"]).await.expect("config");
+            assert_eq!(got[0].name, "x");
+
+            server.await.unwrap();
+        }
+
+        check(5, "get_attribute_config_5").await;
+        check(3, "get_attribute_config_3").await;
+        check(4, "get_attribute_config_3").await;
+        check(2, "get_attribute_config_2").await;
+        check(1, "get_attribute_config").await;
     }
 
     #[tokio::test]

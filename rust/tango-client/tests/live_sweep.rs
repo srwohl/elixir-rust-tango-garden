@@ -207,9 +207,9 @@ async fn discovers_and_exercises_every_command_and_attribute() {
 
     // ---- attributes ----
     let configs = dev
-        .get_attribute_config(&[tango_client::ALL_ATTRIBUTES])
+        .all_attribute_config()
         .await
-        .unwrap_or_else(|e| panic!("get_attribute_config: {e:?}"));
+        .unwrap_or_else(|e| panic!("all_attribute_config: {e:?}"));
     assert!(!configs.is_empty(), "device declared no attributes at all");
 
     let mut read_failures = Vec::new();
