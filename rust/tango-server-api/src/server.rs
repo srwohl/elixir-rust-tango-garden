@@ -12,9 +12,9 @@ use tango_cdr::{Cdr, CdrReader, CdrWriter, DecodeError};
 pub use tango_giop::Dispatch;
 use tango_types::generated::*;
 
-/// Raw CDR bytes for a slot whose typed codec is not yet generated (CORBA
-/// `any`, or a type reaching the deprecated pipe recursion). The enrichment
-/// seam: a later profile replaces this with a typed value.
+/// Raw CDR bytes for a slot whose typed codec is not yet generated (a bare
+/// CORBA `objref`). The enrichment seam: a later profile replaces this
+/// with a typed value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opaque(pub Vec<u8>);
 
@@ -752,8 +752,8 @@ pub trait Device_5: Device_4 {
         unimplemented!("Device_5::read_attributes_5 not implemented")
     }
 
-    /// IDL `Device_5::read_pipe_5` — carries CORBA `any`/pipe; slots are `Opaque`
-    fn read_pipe_5(&mut self, a0: String, a1: ClntIdent) -> Result<Opaque, DevFailed> {
+    /// IDL `Device_5::read_pipe_5`
+    fn read_pipe_5(&mut self, a0: String, a1: ClntIdent) -> Result<DevPipeData, DevFailed> {
         unimplemented!("Device_5::read_pipe_5 not implemented")
     }
 
@@ -771,8 +771,8 @@ pub trait Device_5: Device_4 {
         unimplemented!("Device_5::set_pipe_config_5 not implemented")
     }
 
-    /// IDL `Device_5::write_pipe_5` — carries CORBA `any`/pipe; slots are `Opaque`
-    fn write_pipe_5(&mut self, a0: Opaque, a1: ClntIdent) -> Result<(), DevFailed> {
+    /// IDL `Device_5::write_pipe_5`
+    fn write_pipe_5(&mut self, a0: DevPipeData, a1: ClntIdent) -> Result<(), DevFailed> {
         unimplemented!("Device_5::write_pipe_5 not implemented")
     }
 
@@ -786,8 +786,12 @@ pub trait Device_5: Device_4 {
         unimplemented!("Device_5::write_read_attributes_5 not implemented")
     }
 
-    /// IDL `Device_5::write_read_pipe_5` — carries CORBA `any`/pipe; slots are `Opaque`
-    fn write_read_pipe_5(&mut self, a0: Opaque, a1: ClntIdent) -> Result<Opaque, DevFailed> {
+    /// IDL `Device_5::write_read_pipe_5`
+    fn write_read_pipe_5(
+        &mut self,
+        a0: DevPipeData,
+        a1: ClntIdent,
+    ) -> Result<DevPipeData, DevFailed> {
         unimplemented!("Device_5::write_read_pipe_5 not implemented")
     }
 }
@@ -852,7 +856,21 @@ pub fn dispatch_Device_5<D: Device_5>(dev: &mut D, op: &str, body: &[u8]) -> Dis
                 Err(f) => Dispatch::Fault(encode_reply(&f)),
             }
         }
-        "read_pipe_5" => Dispatch::UnsupportedCodec,
+        "read_pipe_5" => {
+            let mut r = CdrReader::new(body);
+            let a0 = match <String as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            let a1 = match <ClntIdent as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            match dev.read_pipe_5(a0, a1) {
+                Ok(ret) => Dispatch::Reply(encode_reply(&ret)),
+                Err(f) => Dispatch::Fault(encode_reply(&f)),
+            }
+        }
         "set_attribute_config_5" => {
             let mut r = CdrReader::new(body);
             let a0 = match <Vec<AttributeConfig_5> as Cdr>::cdr_decode(&mut r) {
@@ -883,7 +901,21 @@ pub fn dispatch_Device_5<D: Device_5>(dev: &mut D, op: &str, body: &[u8]) -> Dis
                 Err(f) => Dispatch::Fault(encode_reply(&f)),
             }
         }
-        "write_pipe_5" => Dispatch::UnsupportedCodec,
+        "write_pipe_5" => {
+            let mut r = CdrReader::new(body);
+            let a0 = match <DevPipeData as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            let a1 = match <ClntIdent as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            match dev.write_pipe_5(a0, a1) {
+                Ok(()) => Dispatch::Reply(Vec::new()),
+                Err(f) => Dispatch::Fault(encode_reply(&f)),
+            }
+        }
         "write_read_attributes_5" => {
             let mut r = CdrReader::new(body);
             let a0 = match <Vec<AttributeValue_4> as Cdr>::cdr_decode(&mut r) {
@@ -903,7 +935,21 @@ pub fn dispatch_Device_5<D: Device_5>(dev: &mut D, op: &str, body: &[u8]) -> Dis
                 Err(f) => Dispatch::Fault(encode_reply(&f)),
             }
         }
-        "write_read_pipe_5" => Dispatch::UnsupportedCodec,
+        "write_read_pipe_5" => {
+            let mut r = CdrReader::new(body);
+            let a0 = match <DevPipeData as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            let a1 = match <ClntIdent as Cdr>::cdr_decode(&mut r) {
+                Ok(v) => v,
+                Err(e) => return Dispatch::Malformed(e),
+            };
+            match dev.write_read_pipe_5(a0, a1) {
+                Ok(ret) => Dispatch::Reply(encode_reply(&ret)),
+                Err(f) => Dispatch::Fault(encode_reply(&f)),
+            }
+        }
         other => dispatch_Device_4(dev, other, body),
     }
 }

@@ -1339,6 +1339,69 @@ impl Cdr for DevIntrChange {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct DevPipeBlob {
+    pub name: String,
+    pub blob_data: Vec<DevPipeDataElt>,
+}
+impl Cdr for DevPipeBlob {
+    fn cdr_encode(&self, w: &mut CdrWriter) {
+        self.name.cdr_encode(w);
+        self.blob_data.cdr_encode(w);
+    }
+    fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+        Ok(Self {
+            name: <String as Cdr>::cdr_decode(r)?,
+            blob_data: <Vec<DevPipeDataElt> as Cdr>::cdr_decode(r)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DevPipeData {
+    pub name: String,
+    pub time: TimeVal,
+    pub data_blob: DevPipeBlob,
+}
+impl Cdr for DevPipeData {
+    fn cdr_encode(&self, w: &mut CdrWriter) {
+        self.name.cdr_encode(w);
+        self.time.cdr_encode(w);
+        self.data_blob.cdr_encode(w);
+    }
+    fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+        Ok(Self {
+            name: <String as Cdr>::cdr_decode(r)?,
+            time: <TimeVal as Cdr>::cdr_decode(r)?,
+            data_blob: <DevPipeBlob as Cdr>::cdr_decode(r)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DevPipeDataElt {
+    pub name: String,
+    pub value: AttrValUnion,
+    pub inner_blob: Vec<DevPipeDataElt>,
+    pub inner_blob_name: String,
+}
+impl Cdr for DevPipeDataElt {
+    fn cdr_encode(&self, w: &mut CdrWriter) {
+        self.name.cdr_encode(w);
+        self.value.cdr_encode(w);
+        self.inner_blob.cdr_encode(w);
+        self.inner_blob_name.cdr_encode(w);
+    }
+    fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
+        Ok(Self {
+            name: <String as Cdr>::cdr_decode(r)?,
+            value: <AttrValUnion as Cdr>::cdr_decode(r)?,
+            inner_blob: <Vec<DevPipeDataElt> as Cdr>::cdr_decode(r)?,
+            inner_blob_name: <String as Cdr>::cdr_decode(r)?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(u32)]
 pub enum DevSource {
@@ -2312,6 +2375,9 @@ pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, DecodeError
         "DevInfo_3" => rt::<DevInfo_3>(bytes),
         "DevInfo_6" => rt::<DevInfo_6>(bytes),
         "DevIntrChange" => rt::<DevIntrChange>(bytes),
+        "DevPipeBlob" => rt::<DevPipeBlob>(bytes),
+        "DevPipeData" => rt::<DevPipeData>(bytes),
+        "DevPipeDataElt" => rt::<DevPipeDataElt>(bytes),
         "DevVarBooleanArray" => rt::<Vec<bool>>(bytes),
         "DevVarCharArray" => rt::<Vec<u8>>(bytes),
         "DevVarDoubleArray" => rt::<Vec<f64>>(bytes),
@@ -2321,6 +2387,7 @@ pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, DecodeError
         "DevVarLong64Array" => rt::<Vec<i64>>(bytes),
         "DevVarLongArray" => rt::<Vec<i32>>(bytes),
         "DevVarLongStringArray" => rt::<DevVarLongStringArray>(bytes),
+        "DevVarPipeDataEltArray" => rt::<Vec<DevPipeDataElt>>(bytes),
         "DevVarShortArray" => rt::<Vec<i16>>(bytes),
         "DevVarStateArray" => rt::<Vec<DevState>>(bytes),
         "DevVarStringArray" => rt::<Vec<String>>(bytes),

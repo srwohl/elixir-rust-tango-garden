@@ -80,8 +80,11 @@ attribute config or mark it unresolved — a visible rule, never a silent defaul
   TypeCode (`tango_cdr::any_repo_id`, sourced from `Tango.CDR.any_repo_id/1`) rather than
   a whole-byte-string match — so a foreign encoder's semantically-equal TypeCode
   (a different `name`, extra members) still resolves. This collapsed the old `any`
-  seam: the whole `command_inout` family now decodes/encodes typed `TangoAny`. Only
-  the deprecated, recursive `DevPipe*` ops remain on the `Opaque` seam (3 arms).
+  seam: the whole `command_inout` family now decodes/encodes typed `TangoAny`.
+  `recursive_ref` (the `DevPipeDataElt` self-reference — pipes are a live Tango
+  feature, not deprecated) is in scope too: it projects like any other named
+  type, no `Box` needed since the self-embed is through `Vec<T>`. Only a bare
+  `objref` remains on the `Opaque` seam, and no current Tango op actually uses one.
 - **Server skeleton — low layer.** `Tango.Codegen.RustServer` → `tango-server-api/src/server.rs`; 7
   traits mirroring the Device ladder via supertraits + 7 `dispatch_<Iface>`
   (decode args → call method → encode reply, delegating up the inherits chain).

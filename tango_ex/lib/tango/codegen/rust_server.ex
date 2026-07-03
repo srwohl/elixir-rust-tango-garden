@@ -19,15 +19,18 @@ defmodule Tango.Codegen.RustServer do
       the reply — then delegates unmatched names up the inherits chain. The
       author wires this to whatever transport they like.
 
-  ## The `any`/pipe seam
+  ## The `objref` seam
 
-  CORBA `any` (the `command_inout` carrier) and the deprecated pipe recursion
-  have no Profile-A codec yet (see `Tango.Codegen.Rust`). Operations touching
-  them still appear in the trait — so the surface is *complete* — but the
-  affected argument/result slots are typed `Opaque` (raw CDR bytes) and their
-  dispatch arm returns `Dispatch::UnsupportedCodec` rather than fabricating a
-  decode. Honest enrichment seam: a later profile replaces `Opaque` with a typed
-  value and the arm becomes a real decode∘call∘encode.
+  A bare CORBA object reference (`objref`) has no Profile-A codec yet (see
+  `Tango.Codegen.Rust`) — no operation in the current Tango IDL actually needs
+  one (every object handle Tango hands a client is a stringified IOR, not a
+  wire `objref`), so this seam is exercised by nothing today. Operations
+  touching it would still appear in the trait — so the surface stays
+  *complete* — but the affected argument/result slots are typed `Opaque` (raw
+  CDR bytes) and their dispatch arm returns `Dispatch::UnsupportedCodec`
+  rather than fabricating a decode. Honest enrichment seam: a later profile
+  replaces `Opaque` with a typed value and the arm becomes a real
+  decode∘call∘encode.
   """
 
   alias Tango.Codegen.Rust
@@ -52,7 +55,7 @@ defmodule Tango.Codegen.RustServer do
     %{source: source, type_nodes: type_nodes(ordered)}
   end
 
-  # Every non-`any`/pipe arg & return node across all ops — the named composites
+  # Every non-`objref` arg & return node across all ops — the named composites
   # among these must be emitted into generated.rs for the traits to reference.
   defp type_nodes(interfaces) do
     for {_name, iface} <- interfaces,
@@ -180,7 +183,7 @@ defmodule Tango.Codegen.RustServer do
   defp void?(_), do: false
 
   defp seam_note(op) do
-    if dispatchable?(op), do: "", else: " — carries CORBA `any`/pipe; slots are `Opaque`"
+    if dispatchable?(op), do: "", else: " — carries a CORBA object reference; slots are `Opaque`"
   end
 
   # ---- prelude -----------------------------------------------------------
@@ -193,9 +196,9 @@ defmodule Tango.Codegen.RustServer do
     use tango_types::generated::*;
     pub use tango_giop::Dispatch;
 
-    /// Raw CDR bytes for a slot whose typed codec is not yet generated (CORBA
-    /// `any`, or a type reaching the deprecated pipe recursion). The enrichment
-    /// seam: a later profile replaces this with a typed value.
+    /// Raw CDR bytes for a slot whose typed codec is not yet generated (a bare
+    /// CORBA `objref`). The enrichment seam: a later profile replaces this
+    /// with a typed value.
     #[derive(Debug, Clone, PartialEq)]
     pub struct Opaque(pub Vec<u8>);
 

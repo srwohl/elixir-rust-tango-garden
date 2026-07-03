@@ -21,6 +21,13 @@ defmodule GenRust do
   def sample(%{"kind" => "sequence", "element" => %{"kind" => "primitive", "name" => "octet"}}),
     do: <<1, 2, 3>>
 
+  # A recursive sequence (`DevVarPipeDataEltArray`'s self-embed) samples empty:
+  # `sample/1` has no base case for `recursive_ref` itself, and a leaf pipe
+  # element with no nested blob is the realistic shape anyway. `Interp.encode`
+  # never dispatches on the element type for a zero-length sequence, so this
+  # also sidesteps `recursive_ref` being unimplemented in the interpreter.
+  def sample(%{"kind" => "sequence", "element" => %{"kind" => "recursive_ref"}}), do: []
+
   def sample(%{"kind" => "sequence", "element" => el}), do: [sample(el), sample(el)]
 
   def sample(%{"kind" => "array", "element" => el, "length" => len}),
@@ -200,7 +207,7 @@ File.write!(Path.join(fixtures_dir, "giop_fixtures.json"), Jason.encode!(giop_fi
 
 IO.puts("""
 emitted rust/tango-types/src/generated.rs + rust/fixtures/fixtures.json
-  covered: #{length(covered)}  skipped (any/objref/recursive_ref): #{length(skipped)}
+  covered: #{length(covered)}  skipped (objref): #{length(skipped)}
   skipped: #{inspect(skipped)}
 emitted rust/tango-giop/src/giop.rs + rust/fixtures/giop_fixtures.json
   giop headers: #{length(giop_covered)}  messages: #{length(giop_messages)}

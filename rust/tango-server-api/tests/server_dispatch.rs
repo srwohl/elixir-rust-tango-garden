@@ -127,12 +127,11 @@ fn dispatch_delegates_up_the_inherits_chain() {
         dispatch_Device_5(&mut d, "_get_name", &[]),
         Dispatch::Reply(encoded(&"dev5".to_string()))
     );
-    // `read_pipe_5` is introduced on Device_5 and reaches the deprecated pipe
-    // recursion — still the `Opaque` seam, the one remaining `UnsupportedCodec`.
-    assert_eq!(
-        dispatch_Device_5(&mut d, "read_pipe_5", &[]),
-        Dispatch::UnsupportedCodec
-    );
+    // No current Tango op reaches the `Opaque`/`UnsupportedCodec` seam — it
+    // exists only for a bare `objref` slot, which no IDL operation uses (see
+    // `Tango.Codegen.RustServer`'s moduledoc). `read_pipe_5` used to be the
+    // one example (`DevPipeDataElt`'s `recursive_ref` was unsupported); it is
+    // now fully typed, proven live client-side in tango-client's pipe ops.
     assert_eq!(
         dispatch_Device_5(&mut d, "no_such_op", &[]),
         Dispatch::UnknownOp

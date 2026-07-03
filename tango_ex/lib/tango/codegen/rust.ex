@@ -14,9 +14,18 @@ defmodule Tango.Codegen.Rust do
   translates with no `profile_bound` decision — the faithful base layer. The
   bounded/embedded-C projection is a later overlay on these same nodes.
 
-  Two leaf kinds are out of scope and cause a type to be *skipped* (counted, not
-  silently dropped): `objref`, and `recursive_ref` (the deprecated `DevPipe*`
-  recursion). `unsupported?/1` walks a node for them.
+  One leaf kind is out of scope and causes a type to be *skipped* (counted, not
+  silently dropped): `objref` (no client here ever needs to marshal an object
+  reference as a bare value — every one Tango hands out arrives as a whole
+  `DeviceProxy`/IOR, not a struct field). `unsupported?/1` walks a node for it.
+
+  `recursive_ref` (the `DevPipeDataElt` self-reference IDL uses for a pipe's
+  nested-blob shape — pipes are a fully live Tango feature, not deprecated)
+  *is* in scope: it projects to a plain named-type reference, exactly like a
+  `struct`/`enum`/`union` reference by name. No `Box` is needed even though the
+  type embeds itself — the embedding is through `Vec<T>` (`DevVarPipeDataEltArray`
+  is `sequence<DevPipeDataElt>`), and `Vec<T>`'s own indirection already breaks
+  the size cycle the same way `Box<T>` would for a direct self-embed.
 
   The value model is the natural typed Rust one: structs are structs, enums are
   fieldless `#[repr(u32)]` enums, unions are data-carrying enums. There is no
@@ -48,7 +57,7 @@ defmodule Tango.Codegen.Rust do
     "void" => "()"
   }
 
-  @unsupported_kinds ~w(objref recursive_ref)
+  @unsupported_kinds ~w(objref)
 
   # CORBA `any` carrier tag -> the Rust payload type of its `TangoAny` variant
   # (`nil` = the void carrier, which has no payload). The tags and their wire
@@ -202,8 +211,9 @@ defmodule Tango.Codegen.Rust do
   def rust_type(%{"kind" => "array", "element" => el, "length" => n}),
     do: "[#{rust_type(el)}; #{n}]"
 
-  def rust_type(%{"kind" => k, "name" => name}) when k in ~w(struct exception enum union),
-    do: ident(name)
+  def rust_type(%{"kind" => k, "name" => name})
+      when k in ~w(struct exception enum union recursive_ref),
+      do: ident(name)
 
   # ---- per-kind type definitions ----------------------------------------
   defp type_def(%{"kind" => k, "name" => name, "fields" => fields})
