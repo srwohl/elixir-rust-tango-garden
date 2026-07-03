@@ -9,9 +9,9 @@
 //! cppTango-shaped GIOP 1.2 fragment stream reassembles and decodes — proving the
 //! receive path against a foreign framing, not just our own emitter.
 
-use tango_codec::cdr::{ByteOrder, Cdr};
-use tango_codec::fragment::{self, FragmentError};
-use tango_codec::giop::{self, Version};
+use tango_cdr::{ByteOrder, Cdr};
+use tango_giop::fragment::{self, FragmentError};
+use tango_giop::giop::{self, Version};
 
 /// A reply whose body is `sequence<long>` of `n` elements — big enough to force
 /// fragmentation at a small max size. Returns `(logical_message, payload)`.

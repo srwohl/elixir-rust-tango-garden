@@ -11,8 +11,8 @@
 //!   * byte order — a big-endian stream round-trips, and its bytes genuinely
 //!     differ from the little-endian encoding.
 
-use tango_codec::cdr::{any_repo_id, ByteOrder, Cdr, CdrReader, CdrWriter, DecodeError};
-use tango_codec::generated::{AttributeDim, TangoAny};
+use tango_cdr::{any_repo_id, ByteOrder, Cdr, CdrReader, CdrWriter, DecodeError};
+use tango_types::generated::{AttributeDim, TangoAny};
 
 // ---- fault tolerance: no panic on hostile input ---------------------------
 

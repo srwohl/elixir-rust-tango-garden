@@ -7,11 +7,11 @@
 //! wiring (arg decode + method selection + reply encode + inherits delegation)
 //! is correct, without re-proving the codec.
 
-use tango_codec::cdr::{Cdr, CdrWriter};
-use tango_codec::generated::{DevFailed, DevState, TangoAny};
-use tango_codec::server::{
+use tango_cdr::{Cdr, CdrWriter};
+use tango_server_api::server::{
     dispatch_Device, dispatch_Device_5, Device, Device_2, Device_3, Device_4, Device_5, Dispatch,
 };
+use tango_types::generated::{DevFailed, DevState, TangoAny};
 
 fn encoded<T: Cdr>(v: &T) -> Vec<u8> {
     let mut w = CdrWriter::new();

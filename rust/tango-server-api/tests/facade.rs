@@ -7,19 +7,19 @@
 use std::path::Path;
 
 use serde_json::Value;
-use tango_codec::canonical::{
+use tango_cdr::{Cdr, CdrReader, CdrWriter};
+use tango_server_api::facade::{Facade, TangoDevice};
+use tango_server_api::server::{dispatch_Device, dispatch_Device_4, dispatch_Device_5, Dispatch};
+use tango_types::canonical::{
     lift_AttributeValue_4, lift_AttributeValue_5, project_AttributeValue_4, Attribute,
     AttributeConfig,
 };
-use tango_codec::cdr::{Cdr, CdrReader, CdrWriter};
-use tango_codec::facade::{Facade, TangoDevice};
-use tango_codec::generated::{
+use tango_types::generated::{
     AttributeValue_4, AttributeValue_5, ClntIdent, DevFailed, DevSource, TangoAny,
 };
-use tango_codec::server::{dispatch_Device, dispatch_Device_4, dispatch_Device_5, Dispatch};
 
 fn fixture_bytes(name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/fixtures.json");
     let raw = std::fs::read_to_string(&path).expect("read fixtures.json — run gen_rust.exs first");
     let arr = match serde_json::from_str(&raw).expect("fixtures.json is valid JSON") {
         Value::Array(a) => a,

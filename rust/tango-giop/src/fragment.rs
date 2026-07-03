@@ -22,8 +22,8 @@
 //!     encoded — which is why a reassembled message decodes with
 //!     [`giop::ParsedReply::body_reader`] unchanged.
 
-use crate::cdr::{ByteOrder, DecodeError};
 use crate::giop::{self, MessageHeader, Version};
+use tango_cdr::{ByteOrder, DecodeError};
 
 /// omniORB's historical default `giopMaxMsgSize` (2 MiB). A peer may raise or
 /// lower it; this is only a sensible default for [`fragment_message`], not an

@@ -12,10 +12,10 @@
 use std::path::Path;
 
 use serde_json::Value;
-use tango_codec::generated;
+use tango_types::generated;
 
 fn fixtures() -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/fixtures.json");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "read {}: {e}\nrun scripts/gen_rust.exs first",

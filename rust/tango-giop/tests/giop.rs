@@ -17,12 +17,12 @@
 use std::path::Path;
 
 use serde_json::Value;
-use tango_codec::cdr::{ByteOrder, Cdr, DecodeError};
-use tango_codec::giop::{self, Version};
-use tango_codec::server::Dispatch;
+use tango_cdr::{ByteOrder, Cdr, DecodeError};
+use tango_giop::giop::{self, Version};
+use tango_giop::Dispatch;
 
 fn giop_fixtures() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("giop_fixtures.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/giop_fixtures.json");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "read {}: {e}\nrun scripts/gen_rust.exs first",
