@@ -1,0 +1,297 @@
+//! `DeviceProxy` — the async client entry point, mirroring
+//! `Tango.DeviceProxy.new/2` and normal Tango usage. This pass builds the
+//! pure, unit-testable construction seam: address-form dispatch (`IOR:` /
+//! `corbaloc:iiop:` / a device name), `TANGO_HOST` discovery, and the
+//! IDL-version guard ops use to gate themselves. The op matrix
+//! (`command_inout`, `read_attributes_5`, ...) and the actual `DbImportDevice`
+//! name-resolution call are follow-ups — the latter needs the `DbDevImportInfo`
+//! `Any` decode, not yet built (docs/17 T10 design notes).
+
+use tango_iiop::ior::{self, IiopProfile, IorError};
+
+use crate::tango_host::{self, TangoHostError};
+
+/// Every modern cppTango device is >= 5; matches `Tango.DeviceProxy`'s
+/// `@default_idl_version`.
+const DEFAULT_IDL_VERSION: u8 = 5;
+
+/// A client handle to a Tango device. Construction is pure and synchronous
+/// for the `IOR:`/`corbaloc:iiop:` forms; a device name additionally needs
+/// the Database (`new` is `async fn` throughout for that reason, even where
+/// today's scaffold never actually awaits).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceProxy {
+    pub name: Option<String>,
+    pub type_id: String,
+    pub host: String,
+    pub port: u16,
+    pub version: (u8, u8),
+    pub object_key: Vec<u8>,
+    // `None` when the `type_id` names no Tango device interface (e.g. a bare
+    // corbaloc with no IOR to read a version from); `idl_version()` applies
+    // the "assume >= 5" fallback real Tango clients use.
+    idl_version: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewError {
+    Ior(IorError),
+    TangoHost(TangoHostError),
+    /// The IOR carried no `TAG_INTERNET_IOP` profile to connect to.
+    NoIiopProfile,
+    /// Device-name resolution needs the `DbImportDevice` `Any` decode, not
+    /// yet built; construct from an `IOR:`/`corbaloc:` string directly for
+    /// now. Carries the `TANGO_HOST`-resolved Database address, proving
+    /// discovery itself did succeed.
+    NameResolutionNotImplemented {
+        database_host: String,
+        database_port: u16,
+    },
+}
+
+impl From<IorError> for NewError {
+    fn from(e: IorError) -> Self {
+        NewError::Ior(e)
+    }
+}
+
+impl From<TangoHostError> for NewError {
+    fn from(e: TangoHostError) -> Self {
+        NewError::TangoHost(e)
+    }
+}
+
+/// This proxy's device does not implement the IDL version an operation
+/// requires (see [`DeviceProxy::require_version`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VersionError {
+    pub required: u8,
+    pub actual: u8,
+}
+
+impl DeviceProxy {
+    /// Build a proxy from a stringified IOR, an IIOP corbaloc, or a device
+    /// name/alias resolved through the Tango Database (`TANGO_HOST` env var,
+    /// falling back to `/etc/tangorc`).
+    pub async fn new(address: &str) -> Result<Self, NewError> {
+        if address.starts_with("IOR:") {
+            return Self::from_ior_str(address);
+        }
+        if address.starts_with("corbaloc:iiop:") {
+            return Self::from_corbaloc_str(address);
+        }
+        Self::new_by_name(address).await
+    }
+
+    /// Build a proxy directly from a stringified IOR (no Database lookup).
+    pub fn from_ior_str(s: &str) -> Result<Self, NewError> {
+        let parsed = ior::parse(s)?;
+        let idl_version = parsed.idl_version();
+        let profile = parsed.endpoint().ok_or(NewError::NoIiopProfile)?.clone();
+        Ok(Self::from_profile(
+            profile,
+            parsed.type_id,
+            idl_version,
+            None,
+        ))
+    }
+
+    /// Build a proxy directly from an IIOP corbaloc (no Database lookup, no
+    /// `type_id` — a corbaloc names an endpoint, not an interface, so its
+    /// IDL version is always unknown until [`DeviceProxy::idl_version`]'s
+    /// fallback applies).
+    pub fn from_corbaloc_str(s: &str) -> Result<Self, NewError> {
+        let profile = ior::parse_corbaloc(s)?;
+        Ok(Self::from_profile(profile, String::new(), None, None))
+    }
+
+    // `_name` is unused until `DbImportDevice` is wired up (docs/17 T10
+    // design notes); the signature already names the eventual real op.
+    async fn new_by_name(_name: &str) -> Result<Self, NewError> {
+        let (database_host, database_port) = tango_host::tango_host()?;
+        Err(NewError::NameResolutionNotImplemented {
+            database_host,
+            database_port,
+        })
+    }
+
+    fn from_profile(
+        profile: IiopProfile,
+        type_id: String,
+        idl_version: Option<u8>,
+        name: Option<String>,
+    ) -> Self {
+        DeviceProxy {
+            name,
+            type_id,
+            host: profile.host,
+            port: profile.port,
+            version: profile.version,
+            object_key: profile.object_key,
+            idl_version,
+        }
+    }
+
+    /// The `{host, port}` an IIOP/GIOP transport will connect to.
+    pub fn endpoint(&self) -> (&str, u16) {
+        (&self.host, self.port)
+    }
+
+    /// The device's Tango interface (IDL) version, e.g. `5` for `Device_5`.
+    /// Falls back to [`DEFAULT_IDL_VERSION`] when the `type_id` names no
+    /// version (e.g. a bare corbaloc) — every modern cppTango device is
+    /// `Device_5` or later, so this is the same assumption real Tango
+    /// clients make.
+    pub fn idl_version(&self) -> u8 {
+        self.idl_version.unwrap_or(DEFAULT_IDL_VERSION)
+    }
+
+    /// `Ok(())` if this proxy's IDL version supports an operation requiring
+    /// `Device_<required>`; otherwise the shortfall, so a caller can turn it
+    /// into whatever "unsupported" shape the op matrix wants.
+    pub fn require_version(&self, required: u8) -> Result<(), VersionError> {
+        let actual = self.idl_version();
+        if actual >= required {
+            Ok(())
+        } else {
+            Err(VersionError { required, actual })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tango_iiop::ior::Ior;
+
+    fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+        use std::pin::Pin;
+        use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+        fn noop(_: *const ()) {}
+        fn clone(_: *const ()) -> RawWaker {
+            RawWaker::new(std::ptr::null(), &VTABLE)
+        }
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+
+        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
+        let mut cx = Context::from_waker(&waker);
+        let mut fut = fut;
+        // SAFETY: `fut` is not moved again after this point.
+        let mut fut = unsafe { Pin::new_unchecked(&mut fut) };
+        loop {
+            // None of this scaffold's paths actually suspend, so the first
+            // poll always resolves; a `Pending` here would busy-loop forever
+            // and is a bug, not a real "wait for I/O" case yet.
+            if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
+                return v;
+            }
+        }
+    }
+
+    #[test]
+    fn dispatches_an_ior_string_directly() {
+        let ior_str = Ior::build_versioned(
+            "IDL:Tango/Device_5:1.0",
+            "tango-host.example.com",
+            10000,
+            b"sys/tg_test/1".to_vec(),
+            (1, 1),
+        )
+        .encode();
+
+        let dev = block_on(DeviceProxy::new(&ior_str)).expect("dispatch IOR");
+        assert_eq!(dev.host, "tango-host.example.com");
+        assert_eq!(dev.port, 10000);
+        assert_eq!(dev.object_key, b"sys/tg_test/1");
+        assert_eq!(dev.version, (1, 1));
+        assert_eq!(dev.idl_version(), 5);
+        assert_eq!(dev.name, None);
+    }
+
+    #[test]
+    fn dispatches_a_corbaloc_string_directly() {
+        let dev = block_on(DeviceProxy::new("corbaloc:iiop:localhost:10000/database"))
+            .expect("dispatch corbaloc");
+        assert_eq!(dev.host, "localhost");
+        assert_eq!(dev.port, 10000);
+        assert_eq!(dev.object_key, b"database");
+        assert_eq!(dev.version, (1, 0));
+        // no type_id at all from a bare corbaloc -> falls back to the default.
+        assert_eq!(dev.idl_version(), 5);
+    }
+
+    #[test]
+    fn dispatches_a_bare_name_through_tango_host_discovery_not_yet_implemented() {
+        // Whether or not this process has TANGO_HOST set, a device name must
+        // not silently succeed: either discovery itself fails, or it
+        // succeeds and resolution reports itself unimplemented. Either way
+        // it is a typed `Err`, never a panic or a fabricated `Ok`.
+        let result = block_on(DeviceProxy::new("sys/tg_test/1"));
+        assert!(result.is_err(), "device-name resolution is not built yet");
+    }
+
+    #[test]
+    fn rejects_a_malformed_ior_string() {
+        let result = block_on(DeviceProxy::new("IOR:not-valid-hex"));
+        assert!(matches!(result, Err(NewError::Ior(_))));
+    }
+
+    #[test]
+    fn version_guard_accepts_when_the_device_meets_the_requirement() {
+        let dev = DeviceProxy {
+            name: None,
+            type_id: "IDL:Tango/Device_5:1.0".to_string(),
+            host: "h".to_string(),
+            port: 1,
+            version: (1, 0),
+            object_key: Vec::new(),
+            idl_version: Some(5),
+        };
+        assert_eq!(dev.idl_version(), 5);
+        assert_eq!(dev.require_version(5), Ok(()));
+        assert_eq!(dev.require_version(4), Ok(()));
+    }
+
+    #[test]
+    fn version_guard_rejects_when_the_device_is_older() {
+        let dev = DeviceProxy {
+            name: None,
+            type_id: "IDL:Tango/Device_3:1.0".to_string(),
+            host: "h".to_string(),
+            port: 1,
+            version: (1, 0),
+            object_key: Vec::new(),
+            idl_version: Some(3),
+        };
+        assert_eq!(
+            dev.require_version(5),
+            Err(VersionError {
+                required: 5,
+                actual: 3
+            })
+        );
+    }
+
+    #[test]
+    fn version_guard_defaults_to_5_when_the_type_id_names_no_version() {
+        let dev = DeviceProxy {
+            name: None,
+            type_id: String::new(),
+            host: "h".to_string(),
+            port: 1,
+            version: (1, 0),
+            object_key: Vec::new(),
+            idl_version: None,
+        };
+        assert_eq!(dev.idl_version(), 5);
+        assert_eq!(dev.require_version(5), Ok(()));
+        assert_eq!(
+            dev.require_version(6),
+            Err(VersionError {
+                required: 6,
+                actual: 5
+            })
+        );
+    }
+}
