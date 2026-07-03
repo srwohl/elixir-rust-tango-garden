@@ -971,6 +971,126 @@ defmodule Tango.CDR do
     Enum.map_reduce(1..len//1, o, fn _, acc_off -> dec_dev_cmd_info_2(bin, acc_off, order) end)
   end
 
+  @doc "Decode sequence<AttributeConfig_5> from `get_attribute_config_5`."
+  def dec_attribute_config_5_seq(bin, off, order \\ :little) do
+    {len, o} = dec_ulong(bin, off, order)
+
+    Enum.map_reduce(1..len//1, o, fn _, acc_off ->
+      dec_attribute_config_5(bin, acc_off, order)
+    end)
+  end
+
+  @doc "Decode sequence<AttributeConfig_2> from `get_attribute_config_2`."
+  def dec_attribute_config_2_seq(bin, off, order \\ :little) do
+    {len, o} = dec_ulong(bin, off, order)
+
+    Enum.map_reduce(1..len//1, o, fn _, acc_off ->
+      dec_attribute_config_2(bin, acc_off, order)
+    end)
+  end
+
+  @doc "Decode a Tango AttributeConfig_5 struct body."
+  def dec_attribute_config_5(bin, off, order \\ :little) do
+    {name, o} = dec_string(bin, off, order)
+    {writable, o} = dec_attr_write_type(bin, o, order)
+    {data_format, o} = dec_attr_data_format(bin, o, order)
+    {data_type, o} = dec_long(bin, o, order)
+    {memorized, o} = dec_boolean(bin, o)
+    {mem_init, o} = dec_boolean(bin, o)
+    {max_dim_x, o} = dec_long(bin, o, order)
+    {max_dim_y, o} = dec_long(bin, o, order)
+    {description, o} = dec_string(bin, o, order)
+    {label, o} = dec_string(bin, o, order)
+    {unit, o} = dec_string(bin, o, order)
+    {standard_unit, o} = dec_string(bin, o, order)
+    {display_unit, o} = dec_string(bin, o, order)
+    {format, o} = dec_string(bin, o, order)
+    {min_value, o} = dec_string(bin, o, order)
+    {max_value, o} = dec_string(bin, o, order)
+    {writable_attr_name, o} = dec_string(bin, o, order)
+    {level, o} = dec_disp_level(bin, o, order)
+    {root_attr_name, o} = dec_string(bin, o, order)
+    {enum_labels, o} = dec_string_seq(bin, o, order)
+    {att_alarm, o} = dec_attribute_alarm(bin, o, order)
+    {event_prop, o} = dec_event_properties(bin, o, order)
+    {extensions, o} = dec_string_seq(bin, o, order)
+    {sys_extensions, o} = dec_string_seq(bin, o, order)
+
+    {%{
+       type: :attribute_config_5,
+       name: name,
+       writable: writable,
+       data_format: data_format,
+       data_type: cmd_arg_type(data_type),
+       memorized: memorized,
+       mem_init: mem_init,
+       max_dim_x: max_dim_x,
+       max_dim_y: max_dim_y,
+       description: description,
+       label: label,
+       unit: unit,
+       standard_unit: standard_unit,
+       display_unit: display_unit,
+       format: format,
+       min_value: min_value,
+       max_value: max_value,
+       writable_attr_name: writable_attr_name,
+       level: level,
+       root_attr_name: root_attr_name,
+       enum_labels: enum_labels,
+       att_alarm: att_alarm,
+       event_prop: event_prop,
+       extensions: extensions,
+       sys_extensions: sys_extensions
+     }, o}
+  end
+
+  @doc "Decode a Tango AttributeConfig_2 struct body."
+  def dec_attribute_config_2(bin, off, order \\ :little) do
+    {name, o} = dec_string(bin, off, order)
+    {writable, o} = dec_attr_write_type(bin, o, order)
+    {data_format, o} = dec_attr_data_format(bin, o, order)
+    {data_type, o} = dec_long(bin, o, order)
+    {max_dim_x, o} = dec_long(bin, o, order)
+    {max_dim_y, o} = dec_long(bin, o, order)
+    {description, o} = dec_string(bin, o, order)
+    {label, o} = dec_string(bin, o, order)
+    {unit, o} = dec_string(bin, o, order)
+    {standard_unit, o} = dec_string(bin, o, order)
+    {display_unit, o} = dec_string(bin, o, order)
+    {format, o} = dec_string(bin, o, order)
+    {min_value, o} = dec_string(bin, o, order)
+    {max_value, o} = dec_string(bin, o, order)
+    {min_alarm, o} = dec_string(bin, o, order)
+    {max_alarm, o} = dec_string(bin, o, order)
+    {writable_attr_name, o} = dec_string(bin, o, order)
+    {level, o} = dec_disp_level(bin, o, order)
+    {extensions, o} = dec_string_seq(bin, o, order)
+
+    {%{
+       type: :attribute_config_2,
+       name: name,
+       writable: writable,
+       data_format: data_format,
+       data_type: cmd_arg_type(data_type),
+       max_dim_x: max_dim_x,
+       max_dim_y: max_dim_y,
+       description: description,
+       label: label,
+       unit: unit,
+       standard_unit: standard_unit,
+       display_unit: display_unit,
+       format: format,
+       min_value: min_value,
+       max_value: max_value,
+       min_alarm: min_alarm,
+       max_alarm: max_alarm,
+       writable_attr_name: writable_attr_name,
+       level: level,
+       extensions: extensions
+     }, o}
+  end
+
   @doc "Decode a minimal CORBA Any; returns `{{typecode, value}, new_offset}`."
   def dec_any(bin, off, order \\ :little) do
     {tc, o} = dec_typecode(bin, off, order)
@@ -1419,7 +1539,8 @@ defmodule Tango.CDR do
      }, o}
   end
 
-  defp dec_dev_cmd_info_2(bin, off, order) do
+  @doc "Decode a Tango DevCmdInfo_2 struct body."
+  def dec_dev_cmd_info_2(bin, off, order \\ :little) do
     {cmd_name, o} = dec_string(bin, off, order)
     {level, o} = dec_disp_level(bin, o, order)
     {cmd_tag, o} = dec_long(bin, o, order)
@@ -1451,6 +1572,69 @@ defmodule Tango.CDR do
       end
 
     {level, o}
+  end
+
+  defp dec_attr_write_type(bin, off, order) do
+    {value, o} = dec_ulong(bin, off, order)
+
+    writable =
+      case value do
+        0 -> :READ
+        1 -> :READ_WITH_WRITE
+        2 -> :WRITE
+        3 -> :READ_WRITE
+        4 -> :WT_UNKNOWN
+        n -> {:unknown_attr_write_type, n}
+      end
+
+    {writable, o}
+  end
+
+  defp dec_attribute_alarm(bin, off, order) do
+    {min_alarm, o} = dec_string(bin, off, order)
+    {max_alarm, o} = dec_string(bin, o, order)
+    {min_warning, o} = dec_string(bin, o, order)
+    {max_warning, o} = dec_string(bin, o, order)
+    {delta_t, o} = dec_string(bin, o, order)
+    {delta_val, o} = dec_string(bin, o, order)
+    {extensions, o} = dec_string_seq(bin, o, order)
+
+    {%{
+       min_alarm: min_alarm,
+       max_alarm: max_alarm,
+       min_warning: min_warning,
+       max_warning: max_warning,
+       delta_t: delta_t,
+       delta_val: delta_val,
+       extensions: extensions
+     }, o}
+  end
+
+  defp dec_event_properties(bin, off, order) do
+    {rel_change, o} = dec_string(bin, off, order)
+    {abs_change, o} = dec_string(bin, o, order)
+    {ch_extensions, o} = dec_string_seq(bin, o, order)
+    {period, o} = dec_string(bin, o, order)
+    {per_extensions, o} = dec_string_seq(bin, o, order)
+    {arch_rel_change, o} = dec_string(bin, o, order)
+    {arch_abs_change, o} = dec_string(bin, o, order)
+    {arch_period, o} = dec_string(bin, o, order)
+    {arch_extensions, o} = dec_string_seq(bin, o, order)
+
+    {%{
+       ch_event: %{
+         rel_change: rel_change,
+         abs_change: abs_change,
+         extensions: ch_extensions
+       },
+       per_event: %{period: period, extensions: per_extensions},
+       arch_event: %{
+         rel_change: arch_rel_change,
+         abs_change: arch_abs_change,
+         period: arch_period,
+         extensions: arch_extensions
+       }
+     }, o}
   end
 
   defp dec_attr_union_value(bin, off, order, data_type, fun) do

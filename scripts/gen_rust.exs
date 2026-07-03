@@ -130,10 +130,22 @@ semantic_maps =
 %{source: canonical_source} = Tango.Codegen.RustCanonical.generate(semantic_maps)
 %{source: facade_source} = Tango.Codegen.RustFacade.generate(semantic_maps, interfaces)
 
+# GIOP/IIOP message framing — the hand-authored GIOP IR projected to Rust, plus
+# the procedural 12-byte message header + versioned request/reply framing.
+giop_nodes =
+  Path.wildcard(Path.join([root, "ir", "giop", "*.ir.json"]))
+  |> Enum.map(fn path ->
+    name = Path.basename(path, ".ir.json")
+    {name, Jason.decode!(File.read!(path))}
+  end)
+
+%{source: giop_source, covered: giop_covered} = Tango.Codegen.RustGiop.generate(giop_nodes)
+
 File.write!(Path.join([out_dir, "src", "generated.rs"]), source)
 File.write!(Path.join([out_dir, "src", "server.rs"]), server_source)
 File.write!(Path.join([out_dir, "src", "canonical.rs"]), canonical_source)
 File.write!(Path.join([out_dir, "src", "facade.rs"]), facade_source)
+File.write!(Path.join([out_dir, "src", "giop.rs"]), giop_source)
 
 ir_by_name = Map.new(goldens)
 
@@ -144,8 +156,46 @@ fixtures =
 
 File.write!(Path.join(out_dir, "fixtures.json"), Jason.encode!(fixtures, pretty: true))
 
+# GIOP differential fixtures: header goldens (oracle = Tango.CDR.Interp over the
+# same IR) + full-message goldens (oracle = the live-cppTango-proven Tango.GIOP,
+# GIOP 1.0). The Rust framing decode∘encodes the headers and reproduces the whole
+# message byte-identically.
+giop_object_key = "Tango/sys/tg_test/1"
+
+giop_messages = [
+  %{
+    "name" => "request/command_inout_1_0",
+    "hex" =>
+      Base.encode16(Tango.GIOP.encode_request(7, giop_object_key, "command_inout", <<>>),
+        case: :lower
+      )
+  },
+  %{
+    "name" => "reply/ok_empty_1_0",
+    "hex" => Base.encode16(Tango.GIOP.encode_reply(42, :ok, & &1), case: :lower)
+  },
+  %{
+    "name" => "reply/ok_double_1_0",
+    "hex" =>
+      Base.encode16(
+        Tango.GIOP.encode_reply(42, :ok, fn acc -> Tango.CDR.enc_double(acc, 2.5) end),
+        case: :lower
+      )
+  }
+]
+
+giop_fixtures = %{
+  "headers" =>
+    Enum.map(giop_nodes, fn {name, ir} -> %{"name" => name, "hex" => GenRust.fixture(ir)} end),
+  "messages" => giop_messages
+}
+
+File.write!(Path.join(out_dir, "giop_fixtures.json"), Jason.encode!(giop_fixtures, pretty: true))
+
 IO.puts("""
 emitted rust/tango-codec/src/generated.rs + fixtures.json
   covered: #{length(covered)}  skipped (any/objref/recursive_ref): #{length(skipped)}
   skipped: #{inspect(skipped)}
+emitted rust/tango-codec/src/giop.rs + giop_fixtures.json
+  giop headers: #{length(giop_covered)}  messages: #{length(giop_messages)}
 """)

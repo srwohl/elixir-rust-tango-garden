@@ -74,6 +74,8 @@ pub enum DecodeError {
     /// A decode succeeded but left `unconsumed` bytes in the buffer (the message
     /// was longer than the type it claimed to be).
     TrailingBytes { unconsumed: usize },
+    /// A GIOP message did not begin with the `"GIOP"` magic (see `giop`).
+    BadGiopMagic,
 }
 
 /// Append-only CDR write cursor. Alignment is computed from `buf.len()`, i.e.
@@ -109,6 +111,14 @@ impl CdrWriter {
     fn align(&mut self, n: usize) {
         let pad = (n - self.buf.len() % n) % n;
         self.buf.extend(std::iter::repeat(0u8).take(pad));
+    }
+
+    /// Pad to an `n`-byte boundary with zero bytes. Public so the GIOP framing
+    /// (`giop`) can apply the 1.2 rule of 8-aligning the body relative to the
+    /// message start — a fact that lives above the CDR structs.
+    #[inline]
+    pub fn align_to(&mut self, n: usize) {
+        self.align(n);
     }
 
     pub fn u8(&mut self, v: u8) {
@@ -227,6 +237,14 @@ impl<'a> CdrReader<'a> {
     #[inline]
     fn align(&mut self, n: usize) {
         self.pos += (n - self.pos % n) % n;
+    }
+
+    /// Skip to an `n`-byte boundary. Public counterpart to
+    /// [`CdrWriter::align_to`], used by the GIOP framing to advance past the
+    /// 1.2 body alignment when locating request/reply arguments.
+    #[inline]
+    pub fn align_to(&mut self, n: usize) {
+        self.align(n);
     }
 
     /// Take `n` bytes, bounds-checked: never reads past the buffer.

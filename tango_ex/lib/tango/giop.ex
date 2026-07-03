@@ -45,15 +45,50 @@ defmodule Tango.GIOP do
   alignment is preserved, using `order` (the server's byte order).
   """
   def invoke(sock, request_id, object_key, operation, body \\ <<>>, timeout \\ 5000) do
+    case invoke_trace(sock, request_id, object_key, operation, body, timeout) do
+      {:ok, status, reply_body, value_offset, order, _trace} ->
+        {:ok, status, reply_body, value_offset, order}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @doc """
+  Invoke a two-way operation and return the same decoded reply as `invoke/6`,
+  plus raw request/reply metadata suitable for live interop fixtures.
+
+  The trace deliberately records the observed reply GIOP version and byte order
+  rather than assuming the request profile is what a current cppTango peer uses.
+  """
+  def invoke_trace(sock, request_id, object_key, operation, body \\ <<>>, timeout \\ 5000) do
     msg = encode_request(request_id, object_key, operation, body)
 
     with :ok <- :gen_tcp.send(sock, msg),
          {:ok, header} <- :gen_tcp.recv(sock, 12, timeout),
-         {msgtype, size, order} <- parse_header(header),
+         {:ok, parsed_header} <- parse_header(header),
+         %{message_type: msgtype, size: size, order: order} = parsed_header,
          {:ok, rbody} <- recv_body(sock, size, timeout) do
       case msgtype do
-        @reply -> parse_reply(rbody, order)
-        other -> {:error, {:unexpected_msg_type, other}}
+        @reply ->
+          {:ok, status, reply_body, value_offset, reply_order, reply_status_code} =
+            parse_reply(rbody, order)
+
+          {:ok, status, reply_body, value_offset, reply_order,
+           trace(
+             request_id,
+             object_key,
+             operation,
+             msg,
+             header,
+             rbody,
+             parsed_header,
+             status,
+             reply_status_code
+           )}
+
+        other ->
+          {:error, {:unexpected_msg_type, other}}
       end
     end
   end
@@ -151,7 +186,8 @@ defmodule Tango.GIOP do
   defp reply_status_code(:location_forward), do: @location_forward
 
   # ---- header / reply parsing -------------------------------------------
-  defp parse_header(<<@magic, _maj, _min, flags, msgtype, size_be::binary-size(4)>>) do
+  @doc false
+  def parse_header(<<@magic, maj, min, flags, msgtype, size_be::binary-size(4)>> = raw) do
     order = if Bitwise.band(flags, 1) == 1, do: :little, else: :big
 
     size =
@@ -160,10 +196,19 @@ defmodule Tango.GIOP do
         :big -> :binary.decode_unsigned(size_be, :big)
       end
 
-    {msgtype, size, order}
+    {:ok,
+     %{
+       raw: raw,
+       version: {maj, min},
+       flags: flags,
+       message_type: msgtype,
+       message_type_name: message_type(msgtype),
+       size: size,
+       order: order
+     }}
   end
 
-  defp parse_header(_), do: {:error, :bad_giop_header}
+  def parse_header(_), do: {:error, :bad_giop_header}
 
   defp recv_body(_sock, 0, _t), do: {:ok, <<>>}
   defp recv_body(sock, size, t), do: :gen_tcp.recv(sock, size, t)
@@ -186,7 +231,44 @@ defmodule Tango.GIOP do
     # Return a body whose offsets are relative to the full GIOP message. The
     # 12-byte header matters for 8-byte CDR alignment (double, long long).
     {:ok, atom, <<0::size(@message_header_size * 8), body::binary>>, o + @message_header_size,
-     order}
+     order, status}
+  end
+
+  defp trace(
+         request_id,
+         object_key,
+         operation,
+         request_raw,
+         reply_header,
+         reply_body,
+         reply_header_meta,
+         reply_status,
+         reply_status_code
+       ) do
+    <<_::binary-size(@message_header_size), request_body::binary>> = request_raw
+
+    %{
+      request: %{
+        version: {1, 0},
+        order: :little,
+        message_type: :request,
+        request_id: request_id,
+        object_key: object_key,
+        operation: operation,
+        raw: request_raw,
+        body: request_body
+      },
+      reply: %{
+        version: reply_header_meta.version,
+        flags: reply_header_meta.flags,
+        order: reply_header_meta.order,
+        message_type: reply_header_meta.message_type_name,
+        status: reply_status,
+        status_code: reply_status_code,
+        raw: reply_header <> reply_body,
+        body: reply_body
+      }
+    }
   end
 
   # IOP::ServiceContextList = sequence<ServiceContext{ulong id; seq<octet> data}>

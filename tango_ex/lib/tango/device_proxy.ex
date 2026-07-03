@@ -178,6 +178,29 @@ defmodule Tango.DeviceProxy do
     end
   end
 
+  @doc "Invoke CORBA `_is_a` for a repository id."
+  @spec is_a(t(), binary(), keyword()) :: {:ok, boolean()} | {:error, term()}
+  def is_a(%__MODULE__{} = dev, repo_id, opts \\ []) when is_binary(repo_id) do
+    body =
+      dev.object_key
+      |> GIOP.request_argument_message_offset("_is_a")
+      |> Tango.CDR.encode_at(fn acc -> Tango.CDR.enc_string(acc, repo_id) end)
+
+    with {:ok, body, off, _order} <- call(dev, "_is_a", opts, body) do
+      {result, _off} = Tango.CDR.dec_boolean(body, off)
+      {:ok, result}
+    end
+  end
+
+  @doc "Invoke CORBA `_non_existent`."
+  @spec non_existent(t(), keyword()) :: {:ok, boolean()} | {:error, term()}
+  def non_existent(%__MODULE__{} = dev, opts \\ []) do
+    with {:ok, body, off, _order} <- call(dev, "_non_existent", opts) do
+      {result, _off} = Tango.CDR.dec_boolean(body, off)
+      {:ok, result}
+    end
+  end
+
   @doc "Read Tango `Device::status`."
   @spec status(t(), keyword()) :: {:ok, binary()} | {:error, term()}
   def status(%__MODULE__{} = dev, opts \\ []) do
@@ -307,7 +330,7 @@ defmodule Tango.DeviceProxy do
       quality: :ATTR_VALID,
       data_format: Keyword.get(opts, :data_format, data_format),
       r_dim: %{dim_x: 0, dim_y: 0},
-      w_dim: %{dim_x: nb, dim_y: 0}
+      w_dim: Keyword.get(opts, :w_dim, %{dim_x: nb, dim_y: 0})
     }
 
     write_attributes_4(dev, [attr], opts)
@@ -333,8 +356,11 @@ defmodule Tango.DeviceProxy do
   # Map an explicit typed value to {AttrValUnion, data_format, element_count}.
   defp attr_write_union({:dev_boolean, v}), do: {{:ATT_BOOL, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_short, v}), do: {{:ATT_SHORT, [v]}, :SCALAR, 1}
+  defp attr_write_union({:dev_ushort, v}), do: {{:ATT_USHORT, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_long, v}), do: {{:ATT_LONG, [v]}, :SCALAR, 1}
+  defp attr_write_union({:dev_ulong, v}), do: {{:ATT_ULONG, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_long64, v}), do: {{:ATT_LONG64, [v]}, :SCALAR, 1}
+  defp attr_write_union({:dev_ulong64, v}), do: {{:ATT_ULONG64, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_float, v}), do: {{:ATT_FLOAT, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_double, v}), do: {{:ATT_DOUBLE, [v]}, :SCALAR, 1}
   defp attr_write_union({:dev_uchar, v}), do: {{:ATT_UCHAR, [v]}, :SCALAR, 1}
@@ -346,6 +372,17 @@ defmodule Tango.DeviceProxy do
   defp attr_write_union({:dev_var_short_array, vs}), do: {{:ATT_SHORT, vs}, :SPECTRUM, length(vs)}
   defp attr_write_union({:dev_var_long_array, vs}), do: {{:ATT_LONG, vs}, :SPECTRUM, length(vs)}
   defp attr_write_union({:dev_var_float_array, vs}), do: {{:ATT_FLOAT, vs}, :SPECTRUM, length(vs)}
+
+  defp attr_write_union({:dev_var_ushort_array, vs}),
+    do: {{:ATT_USHORT, vs}, :SPECTRUM, length(vs)}
+
+  defp attr_write_union({:dev_var_ulong_array, vs}), do: {{:ATT_ULONG, vs}, :SPECTRUM, length(vs)}
+
+  defp attr_write_union({:dev_var_long64_array, vs}),
+    do: {{:ATT_LONG64, vs}, :SPECTRUM, length(vs)}
+
+  defp attr_write_union({:dev_var_ulong64_array, vs}),
+    do: {{:ATT_ULONG64, vs}, :SPECTRUM, length(vs)}
 
   defp attr_write_union({:dev_var_double_array, vs}),
     do: {{:ATT_DOUBLE, vs}, :SPECTRUM, length(vs)}
@@ -496,12 +533,75 @@ defmodule Tango.DeviceProxy do
     end
   end
 
+  @doc "Return one command's `DevCmdInfo_2` using `command_query_2`."
+  @spec command_query(t(), binary(), keyword()) :: {:ok, map()} | {:error, term()}
+  def command_query(%__MODULE__{} = dev, command, opts \\ []) when is_binary(command) do
+    body =
+      dev.object_key
+      |> GIOP.request_argument_message_offset("command_query_2")
+      |> Tango.CDR.encode_at(fn acc -> Tango.CDR.enc_string(acc, command) end)
+
+    with {:ok, body, off, order} <- call(dev, "command_query_2", opts, body) do
+      {info, _off} = Tango.CDR.dec_dev_cmd_info_2(body, off, order)
+      {:ok, info}
+    end
+  end
+
+  @doc """
+  Read attribute configuration, dispatching to the modern Device_5 carrier for
+  Device_5+ and Device_2 config for older Device_2-4 peers.
+  """
+  @spec get_attribute_config(t(), [binary()] | binary(), keyword()) ::
+          {:ok, [map()]} | {:ok, map()} | {:error, term()}
+  def get_attribute_config(dev, names_or_name, opts \\ [])
+
+  def get_attribute_config(%__MODULE__{} = dev, name, opts) when is_binary(name) do
+    with {:ok, [config]} <- get_attribute_config(dev, [name], opts), do: {:ok, config}
+  end
+
+  def get_attribute_config(%__MODULE__{} = dev, names, opts) when is_list(names) do
+    case idl_version(dev) do
+      v when v >= 5 -> get_attribute_config_5(dev, names, opts)
+      v when v in 2..4 -> get_attribute_config_2(dev, names, opts)
+      v -> {:error, {:unsupported_idl_version, v}}
+    end
+  end
+
+  @doc "Read attribute configuration through `Device_5::get_attribute_config_5`."
+  @spec get_attribute_config_5(t(), [binary()], keyword()) :: {:ok, [map()]} | {:error, term()}
+  def get_attribute_config_5(%__MODULE__{} = dev, names, opts \\ []) when is_list(names) do
+    with {:ok, body, off, order} <-
+           get_attribute_config_call(dev, "get_attribute_config_5", names, opts) do
+      {configs, _off} = Tango.CDR.dec_attribute_config_5_seq(body, off, order)
+      {:ok, configs}
+    end
+  end
+
+  @doc "Read attribute configuration through `Device_2::get_attribute_config_2`."
+  @spec get_attribute_config_2(t(), [binary()], keyword()) :: {:ok, [map()]} | {:error, term()}
+  def get_attribute_config_2(%__MODULE__{} = dev, names, opts \\ []) when is_list(names) do
+    with {:ok, body, off, order} <-
+           get_attribute_config_call(dev, "get_attribute_config_2", names, opts) do
+      {configs, _off} = Tango.CDR.dec_attribute_config_2_seq(body, off, order)
+      {:ok, configs}
+    end
+  end
+
+  defp get_attribute_config_call(dev, operation, names, opts) do
+    body =
+      dev.object_key
+      |> GIOP.request_argument_message_offset(operation)
+      |> Tango.CDR.encode_at(fn acc -> Tango.CDR.enc_string_seq(acc, names) end)
+
+    call(dev, operation, opts, body)
+  end
+
   @doc "Resolve a device name through the Tango Database and return its exported IOR."
   @spec import_device(binary(), keyword()) :: {:ok, binary()} | {:error, term()}
   def import_device(name, opts \\ []) when is_binary(name) do
     with {:ok, db} <- new("sys/database/2", opts),
          {:ok, %{type: :dev_var_long_string_array, lvalue: lvalue, svalue: svalue}} <-
-           command_inout(db, "DbImportDevice", name) do
+           command_inout(db, "DbImportDevice", name, opts) do
       case {lvalue, svalue} do
         {[exported | _], [_dev_name, "IOR:" <> _ = ior | _]} when exported != 0 ->
           {:ok, ior}
@@ -520,13 +620,36 @@ defmodule Tango.DeviceProxy do
     request_id = Keyword.get(opts, :request_id, System.unique_integer([:positive]))
 
     with_socket(dev, timeout, fn sock ->
-      case GIOP.invoke(sock, request_id, dev.object_key, operation, body, timeout) do
-        {:ok, :ok, body, off, order} -> {:ok, body, off, order}
-        {:ok, :user_exception, body, off, order} -> decode_user_exception(body, off, order)
-        {:ok, status, _body, _off, _order} -> {:error, {:giop_reply, status}}
-        {:error, reason} -> {:error, reason}
-      end
+      result =
+        case GIOP.invoke_trace(sock, request_id, dev.object_key, operation, body, timeout) do
+          {:ok, :ok, body, off, order, trace} ->
+            capture(dev, operation, {:ok, body, off, order}, trace, opts)
+            {:ok, body, off, order}
+
+          {:ok, :user_exception, body, off, order, trace} ->
+            decoded = decode_user_exception(body, off, order)
+            capture(dev, operation, decoded, trace, opts)
+            decoded
+
+          {:ok, status, _body, _off, _order, trace} ->
+            error = {:error, {:giop_reply, status}}
+            capture(dev, operation, error, trace, opts)
+            error
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      result
     end)
+  end
+
+  defp capture(dev, operation, outcome, trace, opts) do
+    case Keyword.get(opts, :capture_dir) || System.get_env("TANGO_CAPTURE_DIR") do
+      nil -> :ok
+      "" -> :ok
+      dir -> :ok = Tango.DeviceProxy.Capture.write(dir, dev, operation, outcome, trace)
+    end
   end
 
   defp decode_user_exception(body, off, order) do

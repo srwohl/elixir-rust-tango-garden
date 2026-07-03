@@ -16,9 +16,16 @@ SHIM=/work/tango_ex/priv/orber_shim
 # Off by default (bridge net) so the normal suite stays hermetic + isolated.
 NET_ARGS=()
 [ "${DOCKER_NET:-}" = "host" ] && NET_ARGS=(--network host)
+
+ENV_ARGS=()
+for name in TANGO_HOST TANGO_TEST_DEV TANGO_CAPTURE_DIR CHUMAK_EBIN ADVERTISE_HOST; do
+  [ -n "${!name:-}" ] && ENV_ARGS+=(-e "$name=${!name}")
+done
+
 docker run --rm "${NET_ARGS[@]}" -v "$ROOT":/work -w /work/tango_ex \
   -e ORBER_SHIM_EBIN="$SHIM" \
   -e ERL_FLAGS="-pa /work/vendor/corba/lib/orber/ebin -pa /work/vendor/corba/lib/ic/ebin -pa /work/vendor/chumak/ebin -pa $SHIM" \
+  "${ENV_ARGS[@]}" \
   "$IMAGE" sh -c '
     mkdir -p priv/orber_shim
     erlc -I /work/vendor/corba/lib/orber/src -o priv/orber_shim erl_shim/*.erl 2>&1 | head
@@ -31,5 +38,5 @@ docker run --rm "${NET_ARGS[@]}" -v "$ROOT":/work -w /work/tango_ex \
   '
 status=$?
 docker run --rm -v "$ROOT":/work -w /work "$IMAGE" \
-  chown -R "$(id -u):$(id -g)" tango_ex >/dev/null 2>&1
+  chown -R "$(id -u):$(id -g)" tango_ex tmp >/dev/null 2>&1
 exit $status

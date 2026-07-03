@@ -7,7 +7,9 @@
 pub mod canonical;
 pub mod cdr;
 pub mod facade;
+pub mod fragment;
 pub mod generated;
+pub mod giop;
 pub mod server;
 pub mod transforms;
 
