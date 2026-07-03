@@ -46,7 +46,7 @@ impl DeviceProxy {
     /// re-lock, the caller is responsible for calling this again before the
     /// lease expires.
     pub async fn lock(&self, lock_validity_secs: i32) -> Result<(), AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
             lvalue: vec![lock_validity_secs],
@@ -61,7 +61,7 @@ impl DeviceProxy {
     /// unlocked; cppTango uses this to decide whether to keep re-locking in
     /// its background thread, not applicable here — see the module doc).
     pub async fn unlock(&self, force: bool) -> Result<i32, AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
             lvalue: vec![if force { 1 } else { 0 }],
@@ -128,7 +128,7 @@ impl DeviceProxy {
     /// op every locking query above decodes, called fresh each time (no
     /// client-side caching, matching cppTango's own `ask_locking_status`).
     async fn dev_lock_status(&self) -> Result<DevVarLongStringArray, AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let reply = admin
             .command_inout("DevLockStatus", TangoAny::DevString(name))

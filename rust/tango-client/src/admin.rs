@@ -15,7 +15,11 @@ use crate::device_proxy::{DeviceProxy, InvokeError, NewError};
 /// A client handle to a Tango admin device. A newtype, not a distinct
 /// connection or protocol: `AdminDevice(DeviceProxy)` because admin devices
 /// are ordinary devices that happen to answer a fixed vocabulary of
-/// lifecycle/polling/locking/logging commands (docs/18 axis 2).
+/// lifecycle/polling/locking/logging commands (docs/18 axis 2). `Clone` is
+/// cheap (cloning the inner `DeviceProxy` just clones its `Arc`-wrapped
+/// caches) — [`DeviceProxy::cached_admin`] hands back an owned clone from
+/// its cache rather than a borrow, so callers never need to think about it.
+#[derive(Debug, Clone)]
 pub struct AdminDevice(pub(crate) DeviceProxy);
 
 /// A failure resolving or reaching a device's admin device.
@@ -52,16 +56,18 @@ impl AdminDevice {
 
 impl DeviceProxy {
     /// This device's admin device, resolved through the same Database
-    /// discovery every named `DeviceProxy` uses (`TANGO_HOST`). Two calls for
-    /// two different target devices served by the same process each resolve
-    /// and connect independently — no admin-device cache here (docs/18's
-    /// registry already shares the underlying *connection* per endpoint, so
-    /// two admin devices on the same server share a connection actor even
-    /// though this method builds a fresh `DeviceProxy` each time).
+    /// discovery every named `DeviceProxy` uses (`TANGO_HOST`) and cached
+    /// for this proxy's whole lifetime (see [`DeviceProxy::cached_admin`],
+    /// and its `admin` field doc, for why: a device's admin identity never
+    /// changes, so re-deriving it on every call — `_get_adm_name` +
+    /// `DbImportDevice`, on top of whatever the call itself needs — is pure
+    /// waste, serious enough to matter for anything polling admin state at
+    /// any real rate). Two different target devices served by the same
+    /// process each still resolve and cache independently; they share the
+    /// underlying *connection* via the registry (docs/18 decision 7)
+    /// regardless.
     pub async fn admin(&self) -> Result<AdminDevice, AdminError> {
-        let name = self.adm_name().await.map_err(AdminError::AdmName)?;
-        let dev = DeviceProxy::new(&name).await.map_err(AdminError::Connect)?;
-        Ok(AdminDevice(dev))
+        self.cached_admin().await
     }
 }
 

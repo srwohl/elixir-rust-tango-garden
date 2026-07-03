@@ -8,14 +8,17 @@
 //! `Any` decode, not yet built (docs/17 T10 design notes).
 
 use std::io;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 use tango_giop::giop;
 use tango_iiop::connection::Reply;
 use tango_iiop::ior::{self, IiopProfile, IorError};
+use tango_types::generated::DevSource;
 
+use crate::admin::{AdminDevice, AdminError};
 use crate::connection::{self, ConnectionHandle};
 use crate::db::{Database, DbError};
 use crate::registry;
@@ -53,6 +56,35 @@ pub struct DeviceProxy {
     // `connection_handle` for why this must not be held across the network
     // round trip itself, only across the (cheap) cache check/populate.
     conn: Arc<Mutex<Option<ConnectionHandle>>>,
+    // This device's admin device, resolved once and reused for this
+    // proxy's whole lifetime — cppTango's own model exactly
+    // (`DeviceProxy::check_connect_adm_device`'s mutex-guarded
+    // lazy-init-once `adm_device` pointer; `OnceCell` is the async
+    // equivalent). Unlike `conn`, never evicted: a device's admin identity
+    // cannot change during a `DeviceProxy`'s lifetime, so this has no
+    // staleness case to guard against, only a one-time cost to amortize.
+    // See `cached_admin`.
+    admin: Arc<OnceCell<AdminDevice>>,
+    // The wire-fetched fallback name for a proxy built directly from an
+    // IOR/corbaloc (`self.name` is `None`, so `cached_name` has nothing to
+    // read) — cached the same way `admin` is, once resolved, since a
+    // device's own name is exactly as invariant as its admin identity. Not
+    // folded into the `name` field itself: `name` is `pub` and read
+    // directly by callers today, so it stays a plain, cheap
+    // `Option<String>` rather than gaining interior mutability.
+    resolved_name: Arc<OnceCell<String>>,
+    // `command_inout`'s per-call `DevSource` (docs/16 §A), read fresh on
+    // every call via `source()`/stored via `set_source()`. Defaults to
+    // `CACHE_DEV`, matching cppTango's own `Connection::Connection()`
+    // (`source(Tango::CACHE_DEV)` in `devapi_base.cpp`) — not `DEV`, which
+    // would silently bypass a polled command's cache on every call. Plain
+    // `AtomicU8` rather than the `Mutex`/`OnceCell` this file uses
+    // elsewhere: this is a set-then-read flag with no async work behind it,
+    // so a lock-free store/load is both correct and simpler. `Arc`-wrapped
+    // for the same reason `conn`/`admin` are — a clone of this proxy (e.g.
+    // the one `cached_admin` hands back) shares the same setting rather
+    // than silently forking it.
+    source: Arc<AtomicU8>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,7 +185,31 @@ impl DeviceProxy {
             object_key: profile.object_key,
             idl_version,
             conn: Arc::new(Mutex::new(None)),
+            admin: Arc::new(OnceCell::new()),
+            resolved_name: Arc::new(OnceCell::new()),
+            source: Arc::new(AtomicU8::new(DevSource::CACHE_DEV as u8)),
         }
+    }
+
+    /// The `DevSource` [`DeviceProxy::command_inout`] (and, from `Device_2`
+    /// on, every version-ladder rung that carries one) will send on the
+    /// *next* call — `CACHE_DEV` until [`DeviceProxy::set_source`] changes
+    /// it, matching cppTango's own default (see the `source` field doc).
+    pub fn source(&self) -> DevSource {
+        match self.source.load(Ordering::Relaxed) {
+            0 => DevSource::DEV,
+            1 => DevSource::CACHE,
+            _ => DevSource::CACHE_DEV,
+        }
+    }
+
+    /// Sets the `DevSource` this proxy sends on every subsequent
+    /// `command_inout` (and other source-gated calls), until changed again
+    /// — cppTango's own `Connection::set_source`. `&self`, not `&mut self`:
+    /// this is a shared, mutable proxy setting (see the `source` field
+    /// doc), not part of this struct's identity.
+    pub fn set_source(&self, source: DevSource) {
+        self.source.store(source as u8, Ordering::Relaxed);
     }
 
     /// The `{host, port}` an IIOP/GIOP transport will connect to.
@@ -239,6 +295,48 @@ impl DeviceProxy {
         let handle = registry::handle_for(&self.host, self.port, version).await?;
         *guard = Some(handle.clone());
         Ok(handle)
+    }
+
+    /// This device's own name, preferring the field [`DeviceProxy::new`]/
+    /// `new_by_name` already resolved over a wire round trip — cppTango's
+    /// own `Connection::device_name` member is read the same way (never
+    /// re-fetched via `_get_name` once known). A proxy built directly from
+    /// an IOR/corbaloc carries no name at construction and needs one wire
+    /// call, cached in `resolved_name` for every call after — a device's
+    /// own name is exactly as invariant as its admin identity (see
+    /// `cached_admin`), so there is no reason this fallback should cost a
+    /// fresh round trip on every single call either.
+    pub(crate) async fn cached_name(&self) -> Result<String, InvokeError> {
+        if let Some(n) = &self.name {
+            return Ok(n.clone());
+        }
+        self.resolved_name
+            .get_or_try_init(|| self.name())
+            .await
+            .cloned()
+    }
+
+    /// This device's admin device, resolved once and reused for this
+    /// proxy's whole lifetime (see the `admin` field doc) — the async
+    /// equivalent of cppTango's mutex-guarded `check_connect_adm_device`.
+    /// Every `ops/polling.rs`/`locking.rs`/`logging.rs` call goes through
+    /// this, not a fresh `adm_name` + `DeviceProxy::new` each time: before
+    /// this cache existed, checking `is_locked()` cost four sequential
+    /// round trips (`_get_name`, `_get_adm_name`, `DbImportDevice`,
+    /// `DevLockStatus`) on *every single call* — a serious cost for
+    /// anything polling admin state at any real rate. `AdminDevice` is
+    /// `Clone` (a cheap clone of the underlying `DeviceProxy`, which is
+    /// itself cheap to clone) specifically so this can hand back an owned
+    /// value from the cache without forcing callers into a borrow.
+    pub(crate) async fn cached_admin(&self) -> Result<AdminDevice, AdminError> {
+        self.admin
+            .get_or_try_init(|| async {
+                let name = self.adm_name().await.map_err(AdminError::AdmName)?;
+                let dev = DeviceProxy::new(&name).await.map_err(AdminError::Connect)?;
+                Ok(AdminDevice(dev))
+            })
+            .await
+            .cloned()
     }
 }
 
@@ -453,6 +551,11 @@ mod tests {
             object_key: Vec::new(),
             idl_version: Some(5),
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         assert_eq!(dev.idl_version(), 5);
         assert_eq!(dev.require_version(5), Ok(()));
@@ -470,6 +573,11 @@ mod tests {
             object_key: Vec::new(),
             idl_version: Some(3),
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         assert_eq!(
             dev.require_version(5),
@@ -491,6 +599,11 @@ mod tests {
             object_key: Vec::new(),
             idl_version: None,
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         assert_eq!(dev.idl_version(), 5);
         assert_eq!(dev.require_version(5), Ok(()));
@@ -517,6 +630,11 @@ mod tests {
             object_key: Vec::new(),
             idl_version: Some(3),
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         let err = dev.invoke(5, "state", &[]).await.unwrap_err();
         assert!(matches!(
@@ -576,6 +694,11 @@ mod tests {
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         let reply = dev.invoke(5, "state", &[]).await.expect("invoke");
         assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
@@ -643,6 +766,11 @@ mod tests {
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
             conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+            source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                tango_types::generated::DevSource::CACHE_DEV as u8,
+            )),
         };
         let err = dev.invoke(5, "state", &[]).await.unwrap_err();
         match err {

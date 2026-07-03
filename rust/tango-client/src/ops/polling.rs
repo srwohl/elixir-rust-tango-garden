@@ -82,7 +82,7 @@ impl DeviceProxy {
     /// `DevPollStatus` — one human-readable line per polled command/attribute
     /// on this device (empty if nothing is polled).
     pub async fn polling_status(&self) -> Result<Vec<String>, AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let reply = admin
             .command_inout("DevPollStatus", TangoAny::DevString(name))
@@ -122,7 +122,7 @@ impl DeviceProxy {
         obj_name: &str,
         period_ms: i32,
     ) -> Result<(), AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
             lvalue: vec![period_ms],
@@ -133,7 +133,7 @@ impl DeviceProxy {
     }
 
     async fn rem_obj_polling(&self, kind: &str, obj_name: &str) -> Result<(), AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarStringArray(vec![name, kind.to_string(), obj_name.to_string()]);
         admin.command_inout("RemObjPolling", argin).await?;
@@ -268,5 +268,63 @@ mod tests {
             }
             other => panic!("unexpected argin: {other:?}"),
         }
+    }
+
+    /// The perf-motivated reason `DeviceProxy::cached_name`/`cached_admin`
+    /// exist at all (see their doc comments): two admin-forwarded calls on
+    /// one proxy must resolve this device's name and admin device *once*,
+    /// not once per call. Proven the same way the mock harness always
+    /// proves connection reuse — by making the server-side stand-in for the
+    /// re-derivation *unable* to answer a second time: `dev_task` serves
+    /// exactly one `_get_name`/`_get_adm_name` exchange and then returns,
+    /// so a second `poll_command`/`stop_poll_command` call that tried to
+    /// re-resolve either would fail (or hang) against a peer that already
+    /// went away, instead of quietly reusing the cache.
+    #[tokio::test]
+    async fn admin_and_name_resolution_is_cached_across_two_calls() {
+        let admin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let admin_port = admin_listener.local_addr().unwrap().port();
+        let admin_task = tokio::spawn(async move {
+            let (mut stream, _) = admin_listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut commands = Vec::new();
+            for _ in 0..2 {
+                let frame = read_full_message(&mut stream, &mut buf).await;
+                let req = giop::parse_request(&frame).unwrap();
+                assert_eq!(req.operation, "command_inout_4");
+                let mut r = req.body_reader(&frame);
+                commands.push(String::cdr_decode(&mut r).unwrap());
+                let _argin = TangoAny::cdr_decode(&mut r).unwrap();
+                stream
+                    .write_all(&reply_any(req.request_id, &TangoAny::DevVoid))
+                    .await
+                    .unwrap();
+            }
+            commands
+        });
+
+        let dev_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dev_port = dev_listener.local_addr().unwrap().port();
+        let admin_corbaloc = format!("corbaloc:iiop:127.0.0.1:{admin_port}/dserver/x/y");
+        let dev_task = tokio::spawn(async move {
+            serve_device_and_admin_name(dev_listener, "test/device/1", &admin_corbaloc).await;
+        });
+
+        let dev =
+            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{dev_port}/dev/a/1"))
+                .unwrap();
+        dev.poll_command("Status", 1000)
+            .await
+            .expect("poll_command");
+        dev.stop_poll_command("Status")
+            .await
+            .expect("stop_poll_command");
+
+        dev_task.await.unwrap();
+        let commands = admin_task.await.unwrap();
+        assert_eq!(
+            commands,
+            vec!["AddObjPolling".to_string(), "RemObjPolling".to_string()]
+        );
     }
 }

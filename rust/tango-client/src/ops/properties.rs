@@ -48,14 +48,14 @@ impl DeviceProxy {
     /// `DbGetDeviceProperty` for this device.
     pub async fn get_property(&self, names: &[&str]) -> Result<DbProperties, PropertyError> {
         let db = self.database().await?;
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         Ok(db.get_device_property(&name, names).await?.properties)
     }
 
     /// `DbPutDeviceProperty` for this device.
     pub async fn put_property(&self, properties: &DbProperties) -> Result<(), PropertyError> {
         let db = self.database().await?;
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         db.put_device_property(&name, properties).await?;
         Ok(())
     }
@@ -63,7 +63,7 @@ impl DeviceProxy {
     /// `DbDeleteDeviceProperty` for this device.
     pub async fn delete_property(&self, names: &[&str]) -> Result<(), PropertyError> {
         let db = self.database().await?;
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         db.delete_device_property(&name, names).await?;
         Ok(())
     }

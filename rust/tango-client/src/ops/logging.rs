@@ -18,7 +18,7 @@ impl DeviceProxy {
     /// is cppTango's `"<type>::<name>"` convention, e.g. `"file::/tmp/dev.log"`
     /// or `"device::sys/log/1"`.
     pub async fn add_logging_target(&self, target_type_name: &str) -> Result<(), AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarStringArray(vec![name, target_type_name.to_string()]);
         admin.command_inout("AddLoggingTarget", argin).await?;
@@ -27,7 +27,7 @@ impl DeviceProxy {
 
     /// `RemoveLoggingTarget(device_name, target_type_name)`.
     pub async fn remove_logging_target(&self, target_type_name: &str) -> Result<(), AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let argin = TangoAny::DevVarStringArray(vec![name, target_type_name.to_string()]);
         admin.command_inout("RemoveLoggingTarget", argin).await?;
@@ -36,7 +36,7 @@ impl DeviceProxy {
 
     /// `GetLoggingTarget(device_name) -> [target_type_name, ...]`.
     pub async fn get_logging_target(&self) -> Result<Vec<String>, AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
         let reply = admin
             .command_inout("GetLoggingTarget", TangoAny::DevString(name))
