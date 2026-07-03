@@ -49,6 +49,7 @@ struct Command {
 /// The shared, `Weak`-reapable half of a [`ConnectionHandle`]; separated out
 /// so [`crate::registry`] can hold a `Weak` reference without depending on
 /// anything but the command channel.
+#[derive(Debug)]
 pub(crate) struct ConnectionHandleInner {
     tx: mpsc::Sender<Command>,
 }
@@ -56,7 +57,7 @@ pub(crate) struct ConnectionHandleInner {
 /// A cheap, clonable handle to a shared per-endpoint connection actor.
 /// Cloning shares the same actor; the actor runs until every clone (and
 /// every [`std::sync::Weak`] upgrade in the registry) has been dropped.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct ConnectionHandle(Arc<ConnectionHandleInner>);
 
 impl ConnectionHandle {

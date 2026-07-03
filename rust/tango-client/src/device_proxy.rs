@@ -7,11 +7,16 @@
 //! name-resolution call are follow-ups — the latter needs the `DbDevImportInfo`
 //! `Any` decode, not yet built (docs/17 T10 design notes).
 
+use std::io;
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
+
 use tango_giop::giop;
 use tango_iiop::connection::Reply;
 use tango_iiop::ior::{self, IiopProfile, IorError};
 
-use crate::connection;
+use crate::connection::{self, ConnectionHandle};
 use crate::db::{Database, DbError};
 use crate::registry;
 use crate::tango_host::{self, TangoHostError};
@@ -24,7 +29,7 @@ const DEFAULT_IDL_VERSION: u8 = 5;
 /// for the `IOR:`/`corbaloc:iiop:` forms; a device name additionally needs
 /// the Database (`new` is `async fn` throughout for that reason, even where
 /// today's scaffold never actually awaits).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct DeviceProxy {
     pub name: Option<String>,
     pub type_id: String,
@@ -36,6 +41,18 @@ pub struct DeviceProxy {
     // corbaloc with no IOR to read a version from); `idl_version()` applies
     // the "assume >= 5" fallback real Tango clients use.
     idl_version: Option<u8>,
+    // This proxy's own claim on the shared per-endpoint connection actor
+    // (docs/18 decision 7), held for as long as this `DeviceProxy` is —
+    // matching cppTango's own model (a `DeviceProxy` keeps its connection
+    // open for the object's lifetime, not just for one call). Populated
+    // lazily on first use and reused by every later call *on this proxy*;
+    // separate from the registry's own `Weak` sharing, which is what lets a
+    // second proxy (or this one, after eviction) find the same actor.
+    // `Arc`-wrapped so `Clone`ing a `DeviceProxy` shares one cache slot
+    // rather than each clone re-resolving independently. See
+    // `connection_handle` for why this must not be held across the network
+    // round trip itself, only across the (cheap) cache check/populate.
+    conn: Arc<Mutex<Option<ConnectionHandle>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -135,6 +152,7 @@ impl DeviceProxy {
             version: profile.version,
             object_key: profile.object_key,
             idl_version,
+            conn: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -169,7 +187,12 @@ impl DeviceProxy {
     /// does its own version-gating. `encode args → invoke(op, body,
     /// min_idl_version) → decode reply`, with the connection actor shared
     /// across every proxy pointed at the same endpoint (decision 7, via
-    /// [`registry::handle_for`]).
+    /// [`registry::handle_for`]) *and* persisted across every call on *this*
+    /// proxy (`self.conn` — see its field doc: this is what lets a chain of
+    /// calls, e.g. `DeviceProxy::lock`'s name lookup + admin lookup +
+    /// `LockDevice`, land on the same physical connection, which some Tango
+    /// server-side state — the admin device's per-connection client
+    /// identification a lock/unlock needs — depends on).
     pub(crate) async fn invoke(
         &self,
         min_idl_version: u8,
@@ -178,18 +201,44 @@ impl DeviceProxy {
     ) -> Result<Reply, InvokeError> {
         self.require_version(min_idl_version)
             .map_err(InvokeError::Version)?;
+        let handle = self
+            .connection_handle()
+            .await
+            .map_err(|e| InvokeError::Io(e.to_string()))?;
+        match handle.invoke(&self.object_key, operation, body).await {
+            Ok(reply) => check_reply_status(reply),
+            Err(e) => {
+                // A connection-level failure (peer gone, actor died from an
+                // idle sibling call's error, ...) invalidates the cache: the
+                // *next* call reconnects instead of repeatedly handing back
+                // a handle to a dead actor. Not a transparent retry of
+                // *this* call — docs/18's connection.rs already names that
+                // as a deliberate follow-up
+                // (`set/get_transparency_reconnection`), not bundled in here.
+                self.conn.lock().await.take();
+                Err(InvokeError::Connection(e))
+            }
+        }
+    }
+
+    /// This proxy's cached connection handle, resolving and caching it on
+    /// first use. The lock is only ever held across the cheap "is it
+    /// already cached" check (and, once per proxy, the connect itself) —
+    /// never across `handle.invoke()`'s network round trip — so concurrent
+    /// calls on one proxy still pipeline over the shared connection instead
+    /// of serializing through this mutex.
+    async fn connection_handle(&self) -> io::Result<ConnectionHandle> {
+        let mut guard = self.conn.lock().await;
+        if let Some(handle) = guard.as_ref() {
+            return Ok(handle.clone());
+        }
         let version = giop::Version {
             major: self.version.0,
             minor: self.version.1,
         };
-        let handle = registry::handle_for(&self.host, self.port, version)
-            .await
-            .map_err(|e| InvokeError::Io(e.to_string()))?;
-        let reply = handle
-            .invoke(&self.object_key, operation, body)
-            .await
-            .map_err(InvokeError::Connection)?;
-        check_reply_status(reply)
+        let handle = registry::handle_for(&self.host, self.port, version).await?;
+        *guard = Some(handle.clone());
+        Ok(handle)
     }
 }
 
@@ -403,6 +452,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(5),
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         assert_eq!(dev.idl_version(), 5);
         assert_eq!(dev.require_version(5), Ok(()));
@@ -419,6 +469,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(3),
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         assert_eq!(
             dev.require_version(5),
@@ -439,6 +490,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: None,
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         assert_eq!(dev.idl_version(), 5);
         assert_eq!(dev.require_version(5), Ok(()));
@@ -464,6 +516,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(3),
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         let err = dev.invoke(5, "state", &[]).await.unwrap_err();
         assert!(matches!(
@@ -522,6 +575,7 @@ mod tests {
             version: (1, 0),
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         let reply = dev.invoke(5, "state", &[]).await.expect("invoke");
         assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
@@ -588,6 +642,7 @@ mod tests {
             version: (1, 0),
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
+            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
         };
         let err = dev.invoke(5, "state", &[]).await.unwrap_err();
         match err {
