@@ -1,0 +1,13 @@
+[package]
+name = "tango-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "High-level async DeviceProxy client."
+
+[dependencies]
+tango-cdr = { path = "../tango-cdr" }
+tango-types = { path = "../tango-types" }
+tango-giop = { path = "../tango-giop" }
+tango-iiop = { path = "../tango-iiop" }

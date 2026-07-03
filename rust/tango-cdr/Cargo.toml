@@ -1,0 +1,9 @@
+[package]
+name = "tango-cdr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Hand-written Tango CORBA-CDR primitive runtime."
+
+[dependencies]

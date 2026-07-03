@@ -1,0 +1,13 @@
+[package]
+name = "tango-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Generated Tango types + canonical projection, emitted from the language-neutral IR."
+
+[dependencies]
+tango-cdr = { path = "../tango-cdr" }
+
+[dev-dependencies]
+serde_json.workspace = true
