@@ -1,20 +1,31 @@
 //! docs/16 §A "Command" — `command_inout`, the one op through which nearly
-//! all Tango device-specific behavior is invoked: `command_inout(name, any)
-//! -> any`, the same wire shape proven server-side in
-//! `tango-server-api/tests/server_dispatch.rs`
-//! (`dispatch_decodes_and_encodes_corba_any`).
+//! all Tango device-specific behavior is invoked. Version-gated exactly like
+//! cppTango's own `Connection::command_inout` (`devapi_base.cpp`): every
+//! call — not just ones an application marks as needing identification —
+//! goes through `command_inout_4` (`DevSource` + `ClntIdent`) from `Device_4`
+//! onward, `command_inout_2` (`DevSource` only) from `Device_2`, and the
+//! base `command_inout` below that. This is not an optional enrichment: some
+//! admin commands (`LockDevice`/`UnLockDevice`) are dispatched *through*
+//! `command_inout` and check the server's per-request client-identification
+//! state that only `command_inout_4`'s `ClntIdent` populates — calling them
+//! via the base op faults with `API_ClientTooOld` regardless of anything
+//! else the connection has done (docs/18b).
 
 use tango_cdr::{Cdr, CdrWriter};
-use tango_types::generated::{DevCmdInfo, TangoAny};
+use tango_types::generated::{DevCmdInfo, DevSource, TangoAny};
 
 use crate::device_proxy::{decode_reply, DeviceProxy, InvokeError};
 
 impl DeviceProxy {
-    /// `Device::command_inout(command, argin) -> argout`. `argin` is a
-    /// closed-set Tango carrier ([`TangoAny::DevVoid`] for no input);
-    /// encoding continues the same CDR stream (command name, then the `Any`)
-    /// so alignment matches the wire exactly as the server-side dispatch
-    /// test expects.
+    /// `Device::command_inout(command, argin) -> argout` — dispatched by
+    /// this proxy's negotiated IDL version (see the module doc); the wire
+    /// shape server-side dispatch expects for each variant is proven in
+    /// `tango-server-api/tests/server_dispatch.rs`
+    /// (`dispatch_decodes_and_encodes_corba_any`). `argin` is a closed-set
+    /// Tango carrier ([`TangoAny::DevVoid`] for no input); each variant
+    /// continues the same CDR stream (command name, then the `Any`, then
+    /// whatever trailing fields that variant adds) so alignment matches the
+    /// wire.
     pub async fn command_inout(
         &self,
         command: &str,
@@ -23,10 +34,24 @@ impl DeviceProxy {
         let mut w = CdrWriter::new();
         command.to_string().cdr_encode(&mut w);
         argin.cdr_encode(&mut w);
-        let body = w.into_bytes();
 
-        let reply = self.invoke(1, "command_inout", &body).await?;
-        decode_reply(&reply)
+        let idl = self.idl_version();
+        if idl >= 4 {
+            DevSource::DEV.cdr_encode(&mut w);
+            super::clnt_ident().cdr_encode(&mut w);
+            let body = w.into_bytes();
+            let reply = self.invoke(4, "command_inout_4", &body).await?;
+            decode_reply(&reply)
+        } else if idl >= 2 {
+            DevSource::DEV.cdr_encode(&mut w);
+            let body = w.into_bytes();
+            let reply = self.invoke(2, "command_inout_2", &body).await?;
+            decode_reply(&reply)
+        } else {
+            let body = w.into_bytes();
+            let reply = self.invoke(1, "command_inout", &body).await?;
+            decode_reply(&reply)
+        }
     }
 
     /// `Device::command_list_query` — every command this device answers,

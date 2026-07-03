@@ -141,8 +141,7 @@ impl Database {
             .0
             .command_inout("DbGetDeviceProperty", TangoAny::DevVarStringArray(argin))
             .await?;
-        let (device, properties) =
-            parse_flat_property_reply(reply, true, "DbGetDeviceProperty")?;
+        let (device, properties) = parse_flat_property_reply(reply, true, "DbGetDeviceProperty")?;
         Ok(DeviceProperties { device, properties })
     }
 
@@ -162,13 +161,14 @@ impl Database {
 
     /// `DbDeleteDeviceProperty(device, names)` — delete device properties.
     /// A Database write; the reply carries no data.
-    pub async fn delete_device_property(&self, device: &str, names: &[&str]) -> Result<(), DbError> {
+    pub async fn delete_device_property(
+        &self,
+        device: &str,
+        names: &[&str],
+    ) -> Result<(), DbError> {
         let argin = name_list_argin(device, names);
         self.0
-            .command_inout(
-                "DbDeleteDeviceProperty",
-                TangoAny::DevVarStringArray(argin),
-            )
+            .command_inout("DbDeleteDeviceProperty", TangoAny::DevVarStringArray(argin))
             .await?;
         Ok(())
     }
@@ -271,10 +271,7 @@ impl Database {
     pub async fn delete_class_property(&self, class: &str, names: &[&str]) -> Result<(), DbError> {
         let argin = name_list_argin(class, names);
         self.0
-            .command_inout(
-                "DbDeleteClassProperty",
-                TangoAny::DevVarStringArray(argin),
-            )
+            .command_inout("DbDeleteClassProperty", TangoAny::DevVarStringArray(argin))
             .await?;
         Ok(())
     }
@@ -580,8 +577,7 @@ mod tests {
             "1",
             "value",
         ]));
-        let (class, properties) =
-            parse_flat_property_reply(reply, false, "test").expect("parse");
+        let (class, properties) = parse_flat_property_reply(reply, false, "test").expect("parse");
         assert_eq!(class, "TangoTest");
         assert!(!properties.contains_key("unset_prop"));
         assert_eq!(
@@ -617,7 +613,10 @@ mod tests {
     #[test]
     fn rejects_a_reply_that_is_not_a_string_array() {
         let err = parse_flat_property_reply(TangoAny::DevLong(5), true, "test").unwrap_err();
-        assert!(matches!(err, DbError::UnexpectedReply(TangoAny::DevLong(5))));
+        assert!(matches!(
+            err,
+            DbError::UnexpectedReply(TangoAny::DevLong(5))
+        ));
     }
 
     #[test]
@@ -630,7 +629,10 @@ mod tests {
     #[test]
     fn encodes_a_put_property_argin_with_the_real_count_and_no_dummy() {
         let mut properties = DbProperties::new();
-        properties.insert("polled_attr".to_string(), vec!["double_scalar".to_string(), "1000".to_string()]);
+        properties.insert(
+            "polled_attr".to_string(),
+            vec!["double_scalar".to_string(), "1000".to_string()],
+        );
         let argin = encode_property_argin("sys/tg_test/1", &properties);
         assert_eq!(
             argin,
@@ -677,7 +679,7 @@ mod tests {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut buf = Vec::new();
         let req = giop::parse_request(&read_full_message(&mut stream, &mut buf).await).unwrap();
-        assert_eq!(req.operation, "command_inout");
+        assert_eq!(req.operation, "command_inout_4");
         stream
             .write_all(&reply_with(req.request_id, reply))
             .await
@@ -696,7 +698,7 @@ mod tests {
         let mut buf = Vec::new();
         let frame = read_full_message(&mut stream, &mut buf).await;
         let req = giop::parse_request(&frame).unwrap();
-        assert_eq!(req.operation, "command_inout");
+        assert_eq!(req.operation, "command_inout_4");
 
         let mut r = req.body_reader(&frame);
         let command = String::cdr_decode(&mut r).unwrap();
@@ -785,7 +787,7 @@ mod tests {
         );
 
         let operation = server.await.unwrap();
-        assert_eq!(operation, "command_inout");
+        assert_eq!(operation, "command_inout_4");
     }
 
     #[tokio::test]
@@ -882,13 +884,9 @@ mod tests {
         }));
 
         let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
-        db.delete_device_attribute_property(
-            "sys/tg_test/1",
-            "double_scalar",
-            &["label", "unit"],
-        )
-        .await
-        .expect("delete_device_attribute_property");
+        db.delete_device_attribute_property("sys/tg_test/1", "double_scalar", &["label", "unit"])
+            .await
+            .expect("delete_device_attribute_property");
 
         server.await.unwrap();
     }
@@ -903,7 +901,7 @@ mod tests {
             let mut buf = Vec::new();
             let frame = read_full_message(&mut stream, &mut buf).await;
             let req = giop::parse_request(&frame).unwrap();
-            assert_eq!(req.operation, "command_inout");
+            assert_eq!(req.operation, "command_inout_4");
             let mut r = req.body_reader(&frame);
             let command = String::cdr_decode(&mut r).unwrap();
             assert_eq!(command, "DbGetClassProperty");
