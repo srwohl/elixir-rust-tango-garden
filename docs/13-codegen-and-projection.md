@@ -39,7 +39,7 @@ its mirror.
 ## Two layers — both stay
 
 - **Low layer = protocol truth (BUILT).** The per-version wire traits + dispatch
-  in `rust/tango-codec/src/server.rs`. Faithful, complete, exact. This is *not*
+  in `rust/tango-server-api/src/server.rs`. Faithful, complete, exact. This is *not*
   what an author implements — it is the projection *target* and the thing that
   keeps the facade honest.
 - **High layer = the facade (TO BUILD).** A generated `TangoDevice` trait the
@@ -65,7 +65,7 @@ attribute config or mark it unresolved — a visible rule, never a silent defaul
 
 ## What is BUILT (mechanical, done)
 
-- **Codec — Profile A, unbounded.** `Tango.Codegen.Rust` → `generated.rs`; IR
+- **Codec — Profile A, unbounded.** `Tango.Codegen.Rust` → `tango-types/src/generated.rs`; IR
   node → Rust `struct`/`enum`/`union` + a `Cdr` trait. Proven by a cross-language
   differential: generated Rust `decode∘encode` of oracle bytes is byte-identical
   over **111/111** fixtures — 84 Profile-A goldens plus the 27 `TangoAny`
@@ -77,12 +77,12 @@ attribute config or mark it unresolved — a visible rule, never a silent defaul
   (`Tango.CDR.any_tags/0` + `any_typecode_bytes/1`, the same source `enc_any/2`
   uses), emitted as per-variant `const` TypeCode bytes. Encode emits that constant
   verbatim; **decode discriminates on the repo id** extracted from the incoming
-  TypeCode (`cdr::any_repo_id`, sourced from `Tango.CDR.any_repo_id/1`) rather than
+  TypeCode (`tango_cdr::any_repo_id`, sourced from `Tango.CDR.any_repo_id/1`) rather than
   a whole-byte-string match — so a foreign encoder's semantically-equal TypeCode
   (a different `name`, extra members) still resolves. This collapsed the old `any`
   seam: the whole `command_inout` family now decodes/encodes typed `TangoAny`. Only
   the deprecated, recursive `DevPipe*` ops remain on the `Opaque` seam (3 arms).
-- **Server skeleton — low layer.** `Tango.Codegen.RustServer` → `server.rs`; 7
+- **Server skeleton — low layer.** `Tango.Codegen.RustServer` → `tango-server-api/src/server.rs`; 7
   traits mirroring the Device ladder via supertraits + 7 `dispatch_<Iface>`
   (decode args → call method → encode reply, delegating up the inherits chain).
   Default `unimplemented!()` bodies; trait methods return `Result<Ret, DevFailed>`;
@@ -90,11 +90,11 @@ attribute config or mark it unresolved — a visible rule, never a silent defaul
 
 ## Runtime hardening — the codec survives hostile input
 
-The hand-written `cdr.rs` runtime and the emitters were hardened so the codec is
+The hand-written `tango-cdr` runtime and the emitters were hardened so the codec is
 safe against real (untrusted, malformed) network bytes, not just the controlled
 oracle bytes the differential feeds back in. Four fixes, each with its own proof
-in `tests/robustness.rs` + `tests/facade.rs` (the cases the differential
-structurally cannot reach):
+in `tango-types/tests/robustness.rs` + `tango-server-api/tests/facade.rs` (the
+cases the differential structurally cannot reach):
 
 - **Fallible decode.** `Cdr::cdr_decode` returns `Result<Self, DecodeError>` — a
   truncated buffer, a bad enum ordinal / union discriminant, a non-UTF-8 string,
@@ -134,25 +134,25 @@ proven by the commuting square:
   `Attribute` ← {`AttributeValue_4`, `_5`} has one `Option` (`data_type`);
   `AttributeConfig` ← {base, `_2`, `_3`, `_5`} has ten. All edges `direct`/`absent`
   — no transforms (those are Iteration 2).
-- **Canonical + projections.** `Tango.Codegen.RustCanonical` → `canonical.rs`:
+- **Canonical + projections.** `Tango.Codegen.RustCanonical` → `tango-types/src/canonical.rs`:
   the canonical `struct`s + `lift_<Carrier>` (total) + `project_<Carrier>`
   (`Result`, `Err(ProjectError::Unresolved(field))` on a required `None`).
-- **Facade (payoff).** `Tango.Codegen.RustFacade` → `facade.rs`: `trait TangoDevice`
+- **Facade (payoff).** `Tango.Codegen.RustFacade` → `tango-server-api/src/facade.rs`: `trait TangoDevice`
   (implement `read_attribute` once) + `Facade<D>` wrapper whose per-version
   `impl Device_N` adapters project. The concept↔op binding is *derived* (an op
   returning `seq<Carrier>` for a concept carrier); a wrapper newtype (not a
   blanket impl) keeps coherence clean beside hand-written device impls.
-- **Proof.** `tests/projection.rs` — transparency V∈{4,5}
+- **Proof.** `tango-types/tests/projection.rs` — transparency V∈{4,5}
   (`decode→lift→project→encode == oracle`), the lossy up-cast
   (`project_5(lift_4(x)) == Err(Unresolved("data_type"))`), and the safe down-cast;
-  `tests/facade.rs` — one `MyDev` answering both `read_attributes_4` and `_5`
+  `tango-server-api/tests/facade.rs` — one `MyDev` answering both `read_attributes_4` and `_5`
   through dispatch. Negative control verified (perturbed `lift` fails the square).
 
 ### Iteration 2 — the legacy carriers, via transforms (BUILT)
 
 The whole `Attribute` ladder is now covered. Two edge kinds beyond `direct`/`absent`
 carry the genuinely-authored work, both bottoming out in a hand-written
-`transforms.rs` (the projection-layer parallel to `cdr.rs`):
+`tango-types/src/transforms.rs` (the projection-layer parallel to `tango-cdr`):
 
 - **`:via`** — a per-field transform. `AttributeValue_3` matches `_4`/`_5` except
   its `value` is a raw `any`; the map marks `value` `:via attr_value`, so `lift`/
@@ -166,7 +166,7 @@ carry the genuinely-authored work, both bottoming out in a hand-written
   its `lift`/`project` are hand-written; the emitter just delegates.
 
 The map extension is small: `via: %{carrier => %{field => transform}}` and
-`custom: [carrier]` (schema v1). Proven in `tests/projection.rs` (now 8): the
+`custom: [carrier]` (schema v1). Proven in `tango-types/tests/projection.rs` (now 8): the
 `attr_value` round-trip, the `_3` and base transparency squares, and the legacy
 up-casts as typed `Unresolved`. The facade wires the *whole* ladder — one
 `read_attribute` impl now answers `read_attributes` … `read_attributes_5`.
@@ -190,7 +190,7 @@ So implementing `write_attribute` once answers `write_attributes`, `_3`, `_4`; a
 `set_attribute_config*` binds too, giving `write_attribute_config` for free. **All
 canonical `TangoDevice` methods now return `Result<_, DevFailed>`** (a real device
 op can fault); a fallible `:via`/`:custom` lift surfaces as a `DevFailed` like a
-projection does. Proven in `tests/facade.rs` (now 6): read over `_4`+`_5`, write,
+projection does. Proven in `tango-server-api/tests/facade.rs` (now 6): read over `_4`+`_5`, write,
 write_read (round trip through canonical), command (`TangoAny` doubled), plus the
 unresolved-projection→`Fault` and malformed-body→`Malformed` cases.
 
