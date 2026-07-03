@@ -783,4 +783,103 @@ mod tests {
 
         server.await.unwrap();
     }
+
+    /// `cached_name`'s `OnceCell::get_or_try_init` must not poison the cell
+    /// on a failed first attempt (a load-bearing assumption about tokio's
+    /// `OnceCell` this crate never had a test for — see docs/18b): a
+    /// transient failure resolving this device's name should not
+    /// permanently break every later call on the same proxy. First
+    /// `_get_name` reply here is a garbage body that fails `String` CDR
+    /// decode (not a connection-level failure — `invoke`'s own error path,
+    /// which evicts `self.conn`, is deliberately not what's under test
+    /// here); the second is a valid name. A third call must reuse the
+    /// cached value with no further wire request — proven the same way
+    /// `ops/polling.rs`'s cache test proves it: the server only answers two
+    /// requests and then returns, so a third `_get_name` would fail (or
+    /// hang) against a peer that already went away.
+    #[tokio::test]
+    async fn cached_name_retries_after_a_transient_decode_failure_then_caches() {
+        use tango_cdr::{ByteOrder, Cdr};
+        use tango_giop::giop::{self, Version};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        async fn read_full_message(
+            stream: &mut tokio::net::TcpStream,
+            buf: &mut Vec<u8>,
+        ) -> Vec<u8> {
+            let mut chunk = [0u8; 4096];
+            loop {
+                if buf.len() >= giop::MSG_HEADER_SIZE {
+                    let header = giop::parse_message_header(buf).expect("valid header");
+                    let total = giop::MSG_HEADER_SIZE + header.size as usize;
+                    if buf.len() >= total {
+                        return buf.drain(..total).collect();
+                    }
+                }
+                let n = stream.read(&mut chunk).await.expect("read");
+                assert!(n > 0, "peer closed before sending a full message");
+                buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+
+            // 1st `_get_name`: a body that is not a valid CDR string at
+            // all — a bare `u32` length prefix (999_999) with no bytes
+            // behind it, so `dec_string`'s length guard rejects it cleanly
+            // rather than this test relying on an I/O-level failure.
+            let req = giop::parse_request(&read_full_message(&mut stream, &mut buf).await).unwrap();
+            assert_eq!(req.operation, "_get_name");
+            let garbage = giop::encode_reply(
+                Version::V1_0,
+                ByteOrder::Little,
+                req.request_id,
+                giop::NO_EXCEPTION,
+                |w| w.u32(999_999),
+            );
+            stream.write_all(&garbage).await.unwrap();
+
+            // 2nd `_get_name`: a real name.
+            let req = giop::parse_request(&read_full_message(&mut stream, &mut buf).await).unwrap();
+            assert_eq!(req.operation, "_get_name");
+            let ok = giop::encode_reply(
+                Version::V1_0,
+                ByteOrder::Little,
+                req.request_id,
+                giop::NO_EXCEPTION,
+                |w| "sys/tg_test/1".to_string().cdr_encode(w),
+            );
+            stream.write_all(&ok).await.unwrap();
+        });
+
+        // `name: None` (built from a corbaloc, not a resolved device name):
+        // `cached_name` has nothing to read and must hit the wire.
+        let dev =
+            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{port}/dev/a/1"))
+                .unwrap();
+
+        dev.cached_name()
+            .await
+            .expect_err("first call should surface the decode failure, not silently succeed");
+        assert_eq!(
+            dev.cached_name()
+                .await
+                .expect("second call should retry and succeed"),
+            "sys/tg_test/1"
+        );
+        assert_eq!(
+            dev.cached_name()
+                .await
+                .expect("third call should reuse the cache"),
+            "sys/tg_test/1"
+        );
+
+        server.await.unwrap();
+    }
 }

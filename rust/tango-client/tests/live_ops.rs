@@ -434,6 +434,11 @@ async fn admin_poll_and_lock_round_trip_against_a_live_device() {
                     .any(|line| line.to_lowercase().contains(&PROBE_CMD.to_lowercase())),
                 "polling_status should list the command we just added: {status:?}"
             );
+            // `update_command_poll_period` (`UpdObjPollingPeriod`) needs the
+            // command already polled — exactly the state this branch is in.
+            dev.update_command_poll_period(PROBE_CMD, 3500)
+                .await
+                .unwrap_or_else(|e| panic!("update_command_poll_period: {e:?}"));
             dev.stop_poll_command(PROBE_CMD)
                 .await
                 .unwrap_or_else(|e| panic!("stop_poll_command: {e:?}"));
@@ -444,6 +449,37 @@ async fn admin_poll_and_lock_round_trip_against_a_live_device() {
             eprintln!("skip poll_command assertions: {PROBE_CMD} is already polled by another live consumer");
         }
         Err(e) => panic!("poll_command({PROBE_CMD}): {e:?}"),
+    }
+
+    // Same shape, the attribute half (`poll_attribute`/
+    // `update_attribute_poll_period`/`stop_poll_attribute` — untested until
+    // now, only `poll_command`/`stop_poll_command` had live coverage).
+    const PROBE_ATTR: &str = "double_scalar";
+    match dev.poll_attribute(PROBE_ATTR, 3000).await {
+        Ok(()) => {
+            let status = dev
+                .polling_status()
+                .await
+                .unwrap_or_else(|e| panic!("polling_status (attr): {e:?}"));
+            assert!(
+                status
+                    .iter()
+                    .any(|line| line.to_lowercase().contains(&PROBE_ATTR.to_lowercase())),
+                "polling_status should list the attribute we just added: {status:?}"
+            );
+            dev.update_attribute_poll_period(PROBE_ATTR, 3500)
+                .await
+                .unwrap_or_else(|e| panic!("update_attribute_poll_period: {e:?}"));
+            dev.stop_poll_attribute(PROBE_ATTR)
+                .await
+                .unwrap_or_else(|e| panic!("stop_poll_attribute: {e:?}"));
+        }
+        Err(tango_client::AdminOpError::Invoke(tango_client::InvokeError::DevFailed(f)))
+            if f.errors.iter().any(|e| e.reason == "API_AlreadyPolled") =>
+        {
+            eprintln!("skip poll_attribute assertions: {PROBE_ATTR} is already polled by another live consumer");
+        }
+        Err(e) => panic!("poll_attribute({PROBE_ATTR}): {e:?}"),
     }
 
     // --- locking: LockDevice / DevLockStatus / UnLockDevice ---
@@ -483,4 +519,166 @@ async fn admin_poll_and_lock_round_trip_against_a_live_device() {
         .is_locked()
         .await
         .unwrap_or_else(|e| panic!("is_locked (post-unlock): {e:?}")));
+}
+
+/// `ops/logging.rs` end to end against a real device — `AddLoggingTarget`/
+/// `GetLoggingTarget`/`GetLoggingLevel`/`RemoveLoggingTarget`, none of which
+/// had live coverage before (only unit-mocked). Uses a `"console::cout"`
+/// target rather than `"file::..."`: this TangoTest instance is a shared
+/// live consumer (see `admin_poll_and_lock_...`'s module doc), and a console
+/// target has no filesystem side effect on the server to clean up — a file
+/// target would leave (or require deleting) a log file on whatever host
+/// runs the server.
+#[tokio::test]
+async fn logging_round_trips_against_a_live_device() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!(
+            "skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (docs/18 C5)"
+        );
+        return;
+    };
+
+    // `admin()` (every wrapper here goes through it) resolves through
+    // `TANGO_HOST` env discovery, not `TANGO_LIVE_HOST` — same guard as
+    // `admin_poll_and_lock_...`'s, see its module doc.
+    struct TangoHostGuard(Option<String>);
+    impl Drop for TangoHostGuard {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(v) => unsafe { std::env::set_var("TANGO_HOST", v) },
+                None => unsafe { std::env::remove_var("TANGO_HOST") },
+            }
+        }
+    }
+    let previous = std::env::var("TANGO_HOST").ok();
+    // SAFETY: restored by `TangoHostGuard`'s `Drop` before this test returns.
+    unsafe { std::env::set_var("TANGO_HOST", format!("{db_host}:{db_port}")) };
+    let _guard = TangoHostGuard(previous);
+
+    let db = Database::from_corbaloc(&db_host, db_port)
+        .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
+    let ior = db
+        .import_device(&device_name)
+        .await
+        .unwrap_or_else(|e| panic!("import_device({device_name}): {e:?}"));
+    let dev = DeviceProxy::from_ior_str(&ior).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
+
+    const TARGET: &str = "console::cout";
+
+    // `GetLoggingLevel` alone, regardless of target state — proves the
+    // plain-`DevLong` reply path this crate's wrapper handles (the module
+    // doc's broadcast-shape caveat is about a query this wrapper never
+    // sends).
+    dev.get_logging_level()
+        .await
+        .unwrap_or_else(|e| panic!("get_logging_level: {e:?}"));
+
+    let before = dev
+        .get_logging_target()
+        .await
+        .unwrap_or_else(|e| panic!("get_logging_target (before): {e:?}"));
+
+    dev.add_logging_target(TARGET)
+        .await
+        .unwrap_or_else(|e| panic!("add_logging_target: {e:?}"));
+
+    let after_add = dev
+        .get_logging_target()
+        .await
+        .unwrap_or_else(|e| panic!("get_logging_target (after add): {e:?}"));
+    assert!(
+        after_add.iter().any(|t| t.contains(TARGET)),
+        "get_logging_target should list {TARGET} after adding it: {after_add:?}"
+    );
+
+    dev.remove_logging_target(TARGET)
+        .await
+        .unwrap_or_else(|e| panic!("remove_logging_target: {e:?}"));
+
+    let after_remove = dev
+        .get_logging_target()
+        .await
+        .unwrap_or_else(|e| panic!("get_logging_target (after remove): {e:?}"));
+    assert_eq!(
+        after_remove, before,
+        "removing the target we added should restore the original target list"
+    );
+}
+
+/// `ops/properties.rs`'s device-level `get_property`/`put_property`/
+/// `delete_property` against a real Database — untested until now (only the
+/// underlying `Database` methods had live coverage, back in C3). Uses a
+/// property name namespaced to this test so it cannot collide with a real
+/// property another live consumer of this shared device depends on, and
+/// deletes it again at the end regardless of assertion outcome... except
+/// this test doesn't need a guard for that: `delete_property` on a name
+/// that already does not exist is a no-op on the server, so simply calling
+/// it unconditionally at the end (after the assertions that would panic
+/// first) is enough — no cleanup-on-panic subtlety to get wrong here since
+/// there is no persistent side effect to leave behind if an earlier
+/// assertion panics other than the property this test itself just wrote.
+#[tokio::test]
+async fn device_property_round_trips_against_a_live_device() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!(
+            "skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (docs/18 C5)"
+        );
+        return;
+    };
+
+    struct TangoHostGuard(Option<String>);
+    impl Drop for TangoHostGuard {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(v) => unsafe { std::env::set_var("TANGO_HOST", v) },
+                None => unsafe { std::env::remove_var("TANGO_HOST") },
+            }
+        }
+    }
+    let previous = std::env::var("TANGO_HOST").ok();
+    // SAFETY: restored by `TangoHostGuard`'s `Drop` before this test returns
+    // — `properties.rs::database()` resolves through `TANGO_HOST`, same as
+    // `admin_poll_and_lock_...`'s identical guard for `admin()`.
+    unsafe { std::env::set_var("TANGO_HOST", format!("{db_host}:{db_port}")) };
+    let _guard = TangoHostGuard(previous);
+
+    let db = Database::from_corbaloc(&db_host, db_port)
+        .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
+    let ior = db
+        .import_device(&device_name)
+        .await
+        .unwrap_or_else(|e| panic!("import_device({device_name}): {e:?}"));
+    let dev = DeviceProxy::from_ior_str(&ior).unwrap_or_else(|e| panic!("parse IOR: {e:?}"));
+
+    const PROP: &str = "rust_client_live_test_prop";
+    let mut props = std::collections::HashMap::new();
+    props.insert(PROP.to_string(), vec!["live_value".to_string()]);
+
+    dev.put_property(&props)
+        .await
+        .unwrap_or_else(|e| panic!("put_property: {e:?}"));
+
+    let got = dev
+        .get_property(&[PROP])
+        .await
+        .unwrap_or_else(|e| panic!("get_property (after put): {e:?}"));
+    assert_eq!(got.get(PROP), Some(&vec!["live_value".to_string()]));
+
+    dev.delete_property(&[PROP])
+        .await
+        .unwrap_or_else(|e| panic!("delete_property: {e:?}"));
+
+    let got = dev
+        .get_property(&[PROP])
+        .await
+        .unwrap_or_else(|e| panic!("get_property (after delete): {e:?}"));
+    // Observed live behavior: a deleted (or never-set) device property is
+    // absent from the reply entirely (`None`), not present with an empty
+    // value list — unlike `DbGetDeviceAttributeProperty`'s "dummy on empty"
+    // asymmetry `db.rs`'s module doc describes for a different op.
+    assert!(
+        got.get(PROP).is_none_or(Vec::is_empty),
+        "a deleted device property should read back empty or absent, got {:?}",
+        got.get(PROP)
+    );
 }
