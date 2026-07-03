@@ -2,11 +2,21 @@
 //! device (docs/16 §B: `AddLoggingTarget` `RemoveLoggingTarget`
 //! `GetLoggingTarget` `GetLoggingLevel`).
 //!
-//! `get_logging_level`'s reply is a plain `DevLong` when queried for one
-//! device, the path every wrapper here takes. cppTango's client also
-//! accepts a `DevVarLongStringArray` broadcast shape (multiple devices'
-//! levels in one reply) for a wildcarded query no thin wrapper here ever
-//! sends — not handled, see [`DeviceProxy::get_logging_level`].
+//! `get_logging_level`'s reply is *always* the `DevVarLongStringArray`
+//! broadcast shape (`{lvalue: [level, ...], svalue: [device_name, ...]}`),
+//! matched pairwise by index — confirmed against a live server
+//! (`DServer::get_logging_level`/`Logging::get_logging_level` in
+//! `dserverlog.cpp`/`logging.cpp` construct only this shape, never a bare
+//! `DevLong`) after an earlier version of this wrapper assumed a
+//! single-device query got a plain `DevLong` back and a live run promptly
+//! proved that wrong. cppTango's own client (`DeviceProxy::get_logging_level`
+//! in `devapi_base.cpp`) *tries* a plain-long extraction first and only
+//! falls back to the array + case-insensitive device-name search when that
+//! fails — but since the server never actually sends a bare long, that
+//! fallback is cppTango's only real path too. [`DeviceProxy::get_logging_level`]
+//! does the array search directly, matching the actual behavior; it still
+//! accepts a plain `DevLong` if one ever arrives, as a lenient extra case
+//! rather than a documented server behavior.
 
 use tango_types::generated::TangoAny;
 
@@ -47,15 +57,28 @@ impl DeviceProxy {
         }
     }
 
-    /// `GetLoggingLevel([device_name]) -> level` — see the module doc for
-    /// the broadcast reply shape this does not handle.
+    /// `GetLoggingLevel([device_name]) -> {lvalue: [level, ...], svalue:
+    /// [device_name, ...]}` — see the module doc for why this is the real
+    /// (only observed) reply shape, matched case-insensitively by device
+    /// name, cppTango's own fallback path.
     pub async fn get_logging_level(&self) -> Result<i32, AdminOpError> {
-        let name = self.name().await?;
+        let name = self.cached_name().await?;
         let admin = self.admin().await?;
-        let argin = TangoAny::DevVarStringArray(vec![name]);
+        let argin = TangoAny::DevVarStringArray(vec![name.clone()]);
         let reply = admin.command_inout("GetLoggingLevel", argin).await?;
         match reply {
+            // Never observed live (see the module doc), but harmless to accept.
             TangoAny::DevLong(level) => Ok(level),
+            TangoAny::DevVarLongStringArray(arr) => {
+                let target = name.to_lowercase();
+                arr.svalue
+                    .iter()
+                    .position(|s| s.to_lowercase() == target)
+                    .and_then(|i| arr.lvalue.get(i).copied())
+                    .ok_or(AdminOpError::UnexpectedReply(
+                        TangoAny::DevVarLongStringArray(arr),
+                    ))
+            }
             other => Err(AdminOpError::UnexpectedReply(other)),
         }
     }
@@ -66,6 +89,7 @@ mod tests {
     use super::*;
     use tango_cdr::{ByteOrder, Cdr};
     use tango_giop::giop::{self, Version};
+    use tango_types::generated::DevVarLongStringArray;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -206,5 +230,32 @@ mod tests {
             argin,
             TangoAny::DevVarStringArray(vec!["test/device/1".to_string()])
         );
+    }
+
+    /// The real reply shape (see the module doc): a `DevVarLongStringArray`
+    /// matched by device name, case-insensitively, cppTango's own behavior
+    /// — not the plain-`DevLong` shape the test above covers defensively.
+    #[tokio::test]
+    async fn get_logging_level_matches_this_devices_name_in_the_broadcast_reply() {
+        let reply = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+            lvalue: vec![1, 4, 2],
+            svalue: vec![
+                "some/other/device".to_string(),
+                // Case differs from what this proxy's own name resolves to
+                // (`"test/device/1"`) — cppTango's match is case-insensitive.
+                "TEST/DEVICE/1".to_string(),
+                "yet/another/device".to_string(),
+            ],
+        });
+        let (admin_task, dev_task, dev_port) = dev_and_admin_ports(reply).await;
+
+        let dev =
+            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{dev_port}/dev/a/1"))
+                .unwrap();
+        let level = dev.get_logging_level().await.expect("get_logging_level");
+        assert_eq!(level, 4);
+
+        dev_task.await.unwrap();
+        admin_task.await.unwrap();
     }
 }
