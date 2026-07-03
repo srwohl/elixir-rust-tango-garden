@@ -7,7 +7,11 @@
 mod attribute;
 mod command;
 mod info;
+pub(crate) mod locking;
+mod logging;
 mod pipe;
+mod polling;
+pub(crate) mod properties;
 
 /// cppTango's `ClntIdent`: which client-library flavor is calling, sent on
 /// every write-shaped op from `Device_4` onward (attribute writes, pipe

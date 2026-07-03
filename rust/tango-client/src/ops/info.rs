@@ -33,4 +33,22 @@ impl DeviceProxy {
         let reply = self.invoke(1, "info", &[]).await?;
         decode_reply(&reply)
     }
+
+    /// `Device::name` (CORBA `_get_name`) — this device's own unique name, as
+    /// the device itself reports it. `polling.rs`/`locking.rs`/`logging.rs`/
+    /// `admin.rs` fetch this fresh rather than trusting a proxy's own `name`
+    /// field (`None` for a proxy built directly from an IOR/corbaloc), since
+    /// every admin command needs the target device's canonical name as an
+    /// argument, not just something to route the request to.
+    pub async fn name(&self) -> Result<String, InvokeError> {
+        let reply = self.invoke(1, "_get_name", &[]).await?;
+        decode_reply(&reply)
+    }
+
+    /// `Device::adm_name` (CORBA `_get_adm_name`) — this device's admin
+    /// device unique name, e.g. `dserver/TangoTest/test`.
+    pub async fn adm_name(&self) -> Result<String, InvokeError> {
+        let reply = self.invoke(1, "_get_adm_name", &[]).await?;
+        decode_reply(&reply)
+    }
 }
