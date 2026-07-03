@@ -94,6 +94,18 @@ fn any_resolves_on_repo_id_despite_a_foreign_name() {
 }
 
 #[test]
+fn any_accepts_direct_primitive_typecode_for_dev_long() {
+    let mut w = CdrWriter::new();
+    w.u32(3); // tk_long, as returned by some Tango servers for DevLong replies
+    42i32.cdr_encode(&mut w);
+    let bytes = w.into_bytes();
+
+    let mut r = CdrReader::new(&bytes);
+    assert_eq!(TangoAny::cdr_decode(&mut r).unwrap(), TangoAny::DevLong(42));
+    assert!(r.at_end());
+}
+
+#[test]
 fn any_repo_id_reads_the_repo_id_out_of_a_typecode() {
     let bytes = foreign_dev_long_any("whatever", 0);
     // the TypeCode is everything up to the trailing i32 payload; extract its id.

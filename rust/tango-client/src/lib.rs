@@ -2,6 +2,7 @@
 
 mod connection;
 mod device_proxy;
+mod ops;
 mod registry;
 mod tango_host;
 

@@ -198,6 +198,15 @@ pub enum InvokeError {
     Version(VersionError),
     Connection(connection::InvokeError),
     Io(String),
+    /// The reply body did not decode as the type an op expected.
+    Decode(tango_cdr::DecodeError),
+}
+
+/// Decode a reply body as `T` — the second half of the choke point (docs/18
+/// decision 5), used by every `ops/` file right after [`DeviceProxy::invoke`].
+pub(crate) fn decode_reply<T: tango_cdr::Cdr>(reply: &Reply) -> Result<T, InvokeError> {
+    let mut r = reply.body_reader();
+    T::cdr_decode(&mut r).map_err(InvokeError::Decode)
 }
 
 #[cfg(test)]

@@ -198,11 +198,16 @@ defmodule Tango.Codegen.Rust do
   def rust_type(%{"kind" => "primitive", "name" => n}), do: Map.fetch!(@prim, n)
   def rust_type(%{"kind" => k}) when k in ~w(string wstring), do: "String"
   def rust_type(%{"kind" => "sequence", "element" => el}), do: "Vec<#{rust_type(el)}>"
-  def rust_type(%{"kind" => "array", "element" => el, "length" => n}), do: "[#{rust_type(el)}; #{n}]"
-  def rust_type(%{"kind" => k, "name" => name}) when k in ~w(struct exception enum union), do: ident(name)
+
+  def rust_type(%{"kind" => "array", "element" => el, "length" => n}),
+    do: "[#{rust_type(el)}; #{n}]"
+
+  def rust_type(%{"kind" => k, "name" => name}) when k in ~w(struct exception enum union),
+    do: ident(name)
 
   # ---- per-kind type definitions ----------------------------------------
-  defp type_def(%{"kind" => k, "name" => name, "fields" => fields}) when k in ~w(struct exception) do
+  defp type_def(%{"kind" => k, "name" => name, "fields" => fields})
+       when k in ~w(struct exception) do
     decls =
       Enum.map_join(fields, "\n", fn f ->
         "    pub #{field_ident(f["name"])}: #{rust_type(f["type"])},"
@@ -369,7 +374,27 @@ defmodule Tango.Codegen.Rust do
       |> Enum.join("\n            else ")
 
     void_arm =
-      if void_tag, do: "if repo.is_none() { Self::#{any_variant(void_tag)} }\n            else ", else: ""
+      if void_tag,
+        do: "if repo.is_none() { Self::#{any_variant(void_tag)} }\n            else ",
+        else: ""
+
+    primitive_decs = """
+    match tango_cdr::any_typecode_kind(tc, order)? {
+                1 => return Ok(Self::DevVoid),
+                2 => return Ok(Self::DevShort(<i16 as Cdr>::cdr_decode(r)?)),
+                3 => return Ok(Self::DevLong(<i32 as Cdr>::cdr_decode(r)?)),
+                4 => return Ok(Self::DevUshort(<u16 as Cdr>::cdr_decode(r)?)),
+                5 => return Ok(Self::DevUlong(<u32 as Cdr>::cdr_decode(r)?)),
+                6 => return Ok(Self::DevFloat(<f32 as Cdr>::cdr_decode(r)?)),
+                7 => return Ok(Self::DevDouble(<f64 as Cdr>::cdr_decode(r)?)),
+                8 => return Ok(Self::DevBoolean(<bool as Cdr>::cdr_decode(r)?)),
+                10 => return Ok(Self::DevUchar(<u8 as Cdr>::cdr_decode(r)?)),
+                18 => return Ok(Self::DevString(<String as Cdr>::cdr_decode(r)?)),
+                23 => return Ok(Self::DevLong64(<i64 as Cdr>::cdr_decode(r)?)),
+                24 => return Ok(Self::DevUlong64(<u64 as Cdr>::cdr_decode(r)?)),
+                _ => {}
+            }
+    """
 
     """
     #{tc_consts}
@@ -393,6 +418,7 @@ defmodule Tango.Codegen.Rust do
         fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
             let order = r.order;
             let tc = r.any_typecode()?;
+            #{String.trim_trailing(primitive_decs)}
             let repo = tango_cdr::any_repo_id(tc, order)?;
             Ok(#{void_arm}#{decs}
             else { return Err(DecodeError::UnknownAnyTypeCode) })

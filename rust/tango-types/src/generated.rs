@@ -2167,6 +2167,21 @@ impl Cdr for TangoAny {
     fn cdr_decode(r: &mut CdrReader) -> Result<Self, DecodeError> {
         let order = r.order;
         let tc = r.any_typecode()?;
+        match tango_cdr::any_typecode_kind(tc, order)? {
+            1 => return Ok(Self::DevVoid),
+            2 => return Ok(Self::DevShort(<i16 as Cdr>::cdr_decode(r)?)),
+            3 => return Ok(Self::DevLong(<i32 as Cdr>::cdr_decode(r)?)),
+            4 => return Ok(Self::DevUshort(<u16 as Cdr>::cdr_decode(r)?)),
+            5 => return Ok(Self::DevUlong(<u32 as Cdr>::cdr_decode(r)?)),
+            6 => return Ok(Self::DevFloat(<f32 as Cdr>::cdr_decode(r)?)),
+            7 => return Ok(Self::DevDouble(<f64 as Cdr>::cdr_decode(r)?)),
+            8 => return Ok(Self::DevBoolean(<bool as Cdr>::cdr_decode(r)?)),
+            10 => return Ok(Self::DevUchar(<u8 as Cdr>::cdr_decode(r)?)),
+            18 => return Ok(Self::DevString(<String as Cdr>::cdr_decode(r)?)),
+            23 => return Ok(Self::DevLong64(<i64 as Cdr>::cdr_decode(r)?)),
+            24 => return Ok(Self::DevUlong64(<u64 as Cdr>::cdr_decode(r)?)),
+            _ => {}
+        }
         let repo = tango_cdr::any_repo_id(tc, order)?;
         Ok(if repo.is_none() {
             Self::DevVoid

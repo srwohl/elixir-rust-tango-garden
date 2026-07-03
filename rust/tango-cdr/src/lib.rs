@@ -363,16 +363,19 @@ impl<'a> CdrReader<'a> {
     }
 
     /// Consume a CORBA `Any` TypeCode and return its exact bytes, so the caller
-    /// can recover the variant (see [`any_repo_id`]). Only the TCKinds Tango uses
-    /// at the top of an `Any` appear here: `tk_null` (0, no params) and
-    /// `tk_struct`/`tk_enum`/`tk_alias` (15/17/21, each a single octet-sequence
-    /// parameter encapsulation). The payload value is left for the caller to
-    /// decode against this same stream.
+    /// can recover the variant (see [`any_repo_id`]). Tango peers may encode
+    /// scalar replies either as named aliases (`tk_alias`) or as direct primitive
+    /// TypeCodes (`tk_long`, `tk_double`, ...), so both forms are accepted here.
+    /// The payload value is left for the caller to decode against this same
+    /// stream.
     pub fn any_typecode(&mut self) -> Result<&'a [u8], DecodeError> {
         self.align(4);
         let start = self.pos;
         match self.u32()? {
-            0 => {}
+            0 | 1 | 2..=10 | 23 | 24 => {}
+            18 => {
+                self.u32()?; // string bound
+            }
             15 | 17 | 21 => {
                 let n = self.u32()? as usize;
                 self.guard_len(n)?;
@@ -382,6 +385,12 @@ impl<'a> CdrReader<'a> {
         }
         Ok(&self.buf[start..self.pos])
     }
+}
+
+/// Return the top-level TCKind of a TypeCode previously consumed by
+/// [`CdrReader::any_typecode`].
+pub fn any_typecode_kind(tc: &[u8], stream_order: ByteOrder) -> Result<u32, DecodeError> {
+    u32_at(tc, 0, stream_order)
 }
 
 /// Read a `u32` at byte offset `off` of `b` in order `o`, bounds-checked.
@@ -420,7 +429,7 @@ fn u32_at(b: &[u8], off: usize, o: ByteOrder) -> Result<u32, DecodeError> {
 /// the repo-id string length, then the repo-id bytes.
 pub fn any_repo_id(tc: &[u8], stream_order: ByteOrder) -> Result<Option<&str>, DecodeError> {
     match u32_at(tc, 0, stream_order)? {
-        0 => Ok(None), // tk_null — the void carrier
+        0 | 1 => Ok(None), // tk_null / tk_void — the void carrier
         15 | 17 | 21 => {
             // encapsulation begins at byte 8 with its own byte-order flag.
             let flag = *tc.get(8).ok_or(DecodeError::Truncated {
