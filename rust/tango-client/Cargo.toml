@@ -14,6 +14,7 @@ tango-iiop = { path = "../tango-iiop" }
 tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
 tokio = { version = "1", features = ["net", "sync", "rt", "io-util", "macros"] }
 if-addrs = "0.15.0"
+futures-core = "0.3"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "sync", "rt-multi-thread", "io-util", "macros"] }

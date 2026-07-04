@@ -185,11 +185,21 @@ single user), sole-actor ownership is what keeps the `tmq`/libzmq fallback a
 drop-in swap. Never `Arc<Socket>`, never a socket behind a lock. The actor
 tracks
 heartbeat liveness, decodes each frame once via `wire.rs`, and fans out
-`Arc<EventData>` into subscription buffers (§5). Heartbeat loss is emitted
-as an error-flagged event into the same buffers — consumers learn about
-staleness the same way cppTango callbacks do, and tango-client's events
-layer reacts by re-running the rendezvous (resubscribe), matching cppTango's
-automatic reconnection.
+`Arc<EventPayload>` into subscription buffers (§5). Heartbeat loss is
+emitted as an error-flagged event (`DevError { reason: "API_EventTimeout"
+}`) into the same buffers — consumers learn about staleness the same way
+cppTango callbacks do (C8). Automatic resubscribe on heartbeat loss is now
+built, but scoped to `subscribe_event_stateless` only (C8 item 3, closed
+out): `tango-client`'s `run_stateless_supervisor` watches its own forwarded
+events for this same `API_EventTimeout` reason and, on seeing it, re-runs
+the whole `ZmqEventSubscriptionChange` handshake — the same retry loop it
+already uses for "not reachable yet" on first connect, per this section's
+original "ride the same heartbeat machinery" plan. Plain `subscribe_event`
+streams still only *report* heartbeat loss, unchanged — cppTango's
+`KeepAliveThread` resubscribes every subscription process-wide; here that
+behavior is opt-in per stream (use `subscribe_event_stateless` for it)
+rather than silently changing what a fixed `subscribe_event` subscription
+does underneath a caller holding its `SubscriptionId`.
 
 ### 3. Subscription flow (tango-client/src/events.rs)
 
@@ -197,14 +207,40 @@ automatic reconnection.
 returning the `DevVarLongStringArray` of endpoints + topic — wire already
 proven from the BEAM, docs/04) → lookup-or-spawn the process consumer →
 `connect` its sockets to any new endpoints + register the topic (refcount,
-`SUBSCRIBE` filter on first ref) → synchronously read the attribute once
-and push it as the initial event (cppTango semantics) → return the stream,
-whose `SubscriptionId` is also on every event it yields (`stream.id()`,
-`ev.id`). Dropping the stream unsubscribes via a guard (last ref clears
-the ZMQ filter); `EventConfirmSubscription` keep-alives ride a timer in
-the consumer. Where cppTango returns a bare `int event_id` for both
-unsubscribe and queue lookup, ownership covers unsubscribe and the
-`SubscriptionId` covers lookup.
+`SUBSCRIBE` filter on first ref) → return the stream, whose `SubscriptionId`
+is also on every event it yields (`stream.id()`, `ev.id`). Dropping the
+stream unsubscribes via a guard (last ref clears the ZMQ filter). Where
+cppTango returns a bare `int event_id` for both unsubscribe and queue
+lookup, ownership covers unsubscribe and the `SubscriptionId` covers
+lookup.
+
+**Not yet built** (both cppTango behaviors this section originally planned
+to match, neither implemented as of C8): a synchronous read-and-push of the
+attribute's current value as the subscription's first event (cppTango does
+this so a caller sees a value immediately rather than waiting for the next
+push/poll cycle); and client-side `EventConfirmSubscription` keep-alives —
+today liveness is purely passive (the consumer only *notices* a heartbeat
+going quiet, per §2's heartbeat-loss handling; it never itself pings the
+server to keep a subscription alive on the server side).
+
+`subscribe_event_stateless` (cppTango's `subscribe_event(..., stateless:
+true)`, C8 item 3, closed out) returns an `EventStream` immediately even if
+the device/admin/attribute isn't reachable yet: a background task
+(`run_stateless_supervisor`) retries the rendezvous-then-actor-subscribe
+sequence every `RESUBSCRIBE_RETRY_INTERVAL` (5s) until it succeeds, and every
+gap — the initial one or a later heartbeat-loss disconnect, §2 — delivers a
+synthetic `Errors` event (reason `API_EventTimeout`, the same one heartbeat
+loss uses) so a draining caller can tell "not currently receiving events"
+from "no events yet". Its `SubscriptionId` is minted up front
+(`tango_zmq_events::consumer::detached_subscription_id`, backed by its own
+slotmap, decoupled from any actor) rather than being the actor's own
+subscription id, since that one is torn down and rebuilt across retries —
+the public id stays constant for the stream's whole lifetime regardless.
+Live-proven in `tests/live_events.rs`: subscribing to an unpolled attribute
+(periodic events fault `API_AttributePollingNotStarted`-equivalent) yields
+the pending error, then polling the attribute lets the same stream recover
+and deliver a real event on the next retry, with `stream.id()` unchanged
+throughout.
 
 ## The queue-drain model (§5) — pull mode without locks or callbacks
 
@@ -219,7 +255,7 @@ serves both cppTango modes:
 ```rust
 let mut s = proxy.subscribe_event("double_scalar", EventType::Change, 1024).await?;
 s.next().await        // "callback mode": a task awaiting the stream
-s.drain()             // "pull mode": non-blocking → Drained { events: Vec<Arc<EventData>>, missed: u64 }
+s.drain()             // "pull mode": non-blocking → Drained { events: Vec<Event>, missed: u64 }
 s.len() / s.is_empty() / s.last_event_date()
 ```
 
@@ -235,22 +271,36 @@ s.len() / s.is_empty() / s.last_event_date()
 **The large-array case** — hundreds of subscribed attributes drained by one
 scan loop — gets a second shape so the caller drains once, not N times: an
 `EventSink`, a single shared queue many subscriptions feed. Implementation:
-a cloned bounded mpsc sender handed to each per-server consumer actor —
-multi-producer / single-consumer, no mutex in the hot path, and the event's
-source is free (the fully-qualified attribute name from the topic /
-`ZmqCallInfo`):
+a cloned bounded mpsc sender handed to the single process-wide consumer
+actor by every subscription that feeds this sink — multi-producer /
+single-consumer, no mutex in the hot path. The event's `device`/`attr_name`
+are set once at `subscribe_event_into` time (not parsed back out of the
+topic string or `ZmqCallInfo` per event — that would be redundant work on
+every delivery for a value known once, up front) and carried as `Arc<str>`
+through the actor so fan-out to the sink is a refcount bump, not a `String`
+allocation, per subscribed attribute:
 
 ```rust
-let sink = EventSink::with_capacity(65_536);
+let mut sink = EventSink::with_capacity(65_536);
 let mut slots: SlotMap<SubscriptionId, AttrState> = SlotMap::new();
 for attr in &attrs {
-    let id = proxy.subscribe_event_into(attr, EventType::Change, &sink).await?;
+    let id = proxy.subscribe_event_into(attr, EventType::Change, &mut sink).await?;
     slots.insert_with_key(id, AttrState::new(attr));
 }
-for ev in sink.drain() {
-    slots[ev.id].update(&ev);   // O(1) by SubscriptionId; ev.source (the
-}                               // full attr name) is still there for logging
+for ev in sink.drain().events {
+    slots[ev.id].update(&ev);   // O(1) by SubscriptionId; ev.device/ev.attr_name
+}                               // are still there for logging, no parsing needed
 ```
+
+`EventSink` also implements `futures_core::Stream` (alongside `next()`/
+`drain()`/`for_each_drained()`) since its underlying `mpsc::Receiver`
+exposes a public `poll_recv` — free composability with `select!`/
+`StreamExt::merge` for callers who already depend on a `StreamExt`-providing
+crate. `EventStream` does not get the same impl: it's backed by
+`broadcast::Receiver`, which has no public poll-based access, so a `Stream`
+impl there would need an extra `tokio-stream` dependency and a *consuming*
+adapter that gives up `next`/`drain`/`len` — a real trade-off, not a free
+addition, so it stays bespoke `next()`/`drain()` only.
 
 Overflow policy is honest rather than clever: per-subscription streams are
 drop-oldest (broadcast ring, cppTango-compatible); the merged sink drops the
@@ -289,7 +339,7 @@ runtime.
 | C5 | `admin.rs` + thin `polling.rs`/`locking.rs`/`logging.rs`/`properties.rs`. Surfaced docs/18b (`command_inout` needed cppTango's own version ladder — `command_inout_4`'s `ClntIdent` is what authorizes `LockDevice`, not connection history) and, along the way, a real connection-lifetime gap (`DeviceProxy` now caches its connection for its own lifetime instead of reconnecting every call, matching decision 7's own stated intent). | ✅ live poll_command/lock round-trip |
 | C6 | tango-zmq-events crate: `wire.rs` sans-io + golden tests from BEAM captures (docs/04 corpus). Surfaced the cppTango ZMQ alignment quirk (below): the `0xDEC0DEC0` filler cppTango's C++ client shifts around in memory for its zero-copy pointer casts is irrelevant to a safe byte-cursor decoder — only the *logical* padding-strip matters, and it must handle both the 1-word (real cppTango, non-pipe) and 2-word (our own encoder) leftover shapes identically. Regression-tested with `double_scalar`/`double_spectrum` (8-byte-aligned) fixtures against both shapes. | ✅ frame decode matches BEAM-generated captures (`rust/fixtures/zmq_event_fixtures.json`, `scripts/gen_rust.exs`), 8 tests green |
 | C7 | `consumer.rs` (zeromq; single socket pair, topic refcount + `SubscriptionId` routing) + rendezvous + `EventStream` (broadcast ring, drain/next/missed). `SubscriptionId` is stamped by the stream at consumption time, not baked into the broadcast payload — the actor decodes once per topic and every subscriber's receiver sees the identical `Arc<EventPayload>`, so N subscribers to one topic really do share one decode. Real cppTango `change` events against TangoTest's `double_scalar` fault `API_EventPropertiesNotSet` (no `abs_change`/`rel_change` configured), so the live proof subscribes `periodic` instead — `change`'s own wire path is identical and already covered by C6's fixtures. | ✅ live periodic event from TangoTest via `drain()` (`tests/live_events.rs`) |
-| C8 | `EventSink` + large-array proof: N attributes → one sink, scan-loop drain, heartbeat-loss surfaced as error event. | live multi-subscription drain test |
+| C8 | `EventSink` + large-array proof: N attributes → one sink, scan-loop drain, heartbeat-loss surfaced as error event. Also folds in three cppTango `DeviceProxy` event-ergonomics features evaluated against this crate's design: (1) stamp `device`/`attr_name` on every `Event` uniformly, including `Errors`/`DataReady`/`InterfaceChange`/`Pipe` — today only the payload-carrying variants have a name at all, so an error event can't be traced to its attribute without a caller-side `SubscriptionId` side-table (cppTango's own `EventData` carries both on every event, error or not); (2) a synchronous `for_each_drained`/callback-shaped sugar over `drain()`, mirroring cppTango's `get_events(id, CallBack*)` — invoke-per-buffered-event in the caller's own thread, no spawned task, unlike the threaded `CallBack::push_event` docs/18 decision 4 already declined to port; (3) stateless subscription (cppTango's `subscribe_event(..., stateless: true)`, `subscribe_event_stateless`) — succeed immediately even if the device/attribute isn't reachable yet, retry in the background (`run_stateless_supervisor`), deliver a synthetic `API_EventTimeout` error event meanwhile, and reuse the exact same retry loop for resubscribe-after-heartbeat-loss rather than building the machinery twice; its `SubscriptionId` is minted up front (`detached_subscription_id`) so it stays stable across however many times the underlying wire subscription is torn down and rebuilt. `parse_rendezvous` had been silently dropping the reply's `channel_name` (the heartbeat topic) since C7 — its own SUB filter was never set, so the heartbeat socket received nothing at all until this task wired it up refcounted alongside event topics. (1)/(2)/(3) all done for `EventStream`; (1)/(2) done for `EventSink` ((3) is `subscribe_event`'s shape, not the merged-sink one). | ✅ live `EventSink` proof: 3 TangoTest attributes → one sink, one scan-loop `drain()` (`tests/live_events.rs`); heartbeat-loss-as-error-event covered by a paused-clock unit test (`tango-zmq-events::consumer`, real time would need an actual outage); stateless subscription live-proven end to end: unpolled `float_scalar` → synthetic pending error → polled → real event on the next retry, `stream.id()` unchanged throughout (`tests/live_events.rs`) |
 | C9 | Docs sync: docs/15 gap table (events/client rows), docs/16 §A → module map, docs/17 "later crates" note. | docs match tree |
 
 Later (post-C9, unscheduled): `AttributeProxy`, `Group`, the rest of the
