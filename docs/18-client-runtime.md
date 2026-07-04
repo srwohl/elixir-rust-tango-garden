@@ -214,14 +214,19 @@ cppTango returns a bare `int event_id` for both unsubscribe and queue
 lookup, ownership covers unsubscribe and the `SubscriptionId` covers
 lookup.
 
-**Not yet built** (both cppTango behaviors this section originally planned
-to match, neither implemented as of C8): a synchronous read-and-push of the
-attribute's current value as the subscription's first event (cppTango does
-this so a caller sees a value immediately rather than waiting for the next
-push/poll cycle); and client-side `EventConfirmSubscription` keep-alives —
-today liveness is purely passive (the consumer only *notices* a heartbeat
-going quiet, per §2's heartbeat-loss handling; it never itself pings the
-server to keep a subscription alive on the server side).
+**Not yet built**: a synchronous read-and-push of the attribute's current
+value as the subscription's first event (cppTango does this so a caller
+sees a value immediately rather than waiting for the next push/poll cycle).
+The other gap this note originally tracked — client-side keep-alives, when
+liveness was purely passive — closed in C12:
+`DeviceProxy::confirm_event_subscription` re-runs the
+`ZmqEventSubscriptionChange` "subscribe" handshake for an existing
+subscription (a Tango server expires subscriptions never re-confirmed,
+~600s), and returns the rendezvous so a caller can also detect a server
+restart by the answer changing. Calling it on a schedule is the caller's
+job — `tango-pump`'s manager does (docs/19); bare `subscribe_event`
+streams still do not, so a plain stream held past the server timeout goes
+quiet until its heartbeat-loss error fires.
 
 `subscribe_event_stateless` (cppTango's `subscribe_event(..., stateless:
 true)`, C8 item 3, closed out) returns an `EventStream` immediately even if
@@ -349,6 +354,8 @@ telemetry.
 | # | Task | Exit criterion |
 |---|---|---|
 | C10 | `Group` (`tango-client/src/group.rs`): the tree (add/remove/contains/get_device/get_group/enable/disable), the `*`-wildcard matcher, and `ping`/`command_inout`/`read_attribute`/`write_attribute` fan-out via one flat `join_all` over a flattened leaf list. Deliberately deferred: the positional per-device-`Vec<T>`-argument fan-out (cppTango's `command_inout(name, Vec<DeviceData>)`/`write_attribute(name, Vec<T>)`, matching values to devices by `get_device_list` order — the smallest, most niche of the six original gaps) and the `*_asynch`/`*_reply` calling convention (collapses into the plain `async fn`s the same way decision 4 already collapsed it for `DeviceProxy`). | ✅ 14 unit tests (tree shape incl. the Group.h doc's own nested-hierarchy example, wildcard matching, mocked fan-out incl. per-device failure/skip isolation) + live `group_fans_out_against_a_live_device` (`tests/live_ops.rs`): both `add` forms (exact name, `*`-wildcard via `find_devices`) resolve `sys/tg_test/1`, then `ping`/`command_inout(DevLong)`/`read_attribute(double_scalar)` all fan out and decode correctly |
+| C11 | `tango-webview` demo webapp (axum; discovery/read/write/poll/commands/props/locking/Group + both event modes over SSE) and the fixes it shook out of tango-client live: 3s `CONNECT_TIMEOUT`, dead-actor registry heal (`is_alive`), wildcard `Group::add` skip-and-report, `next_batch(max_rows, max_age)` on `EventStream`/`EventSink`. | ✅ browsed/driven live against the local Database + TangoTest |
+| C12 | High-rate ingest (docs/19): `tango-pump` crate (one pump task fanning batches to `BatchOutput` writer tasks / live + conflated broadcasts / `LastValues` query cache; one manager task owning bulk subscribe, retry, heartbeat-loss rebuild, keep-alive) over new tango-client seams — `SinkHandle` (subscribe concurrently while draining), per-id `unsubscribe`, `confirm_event_subscription` (closes axis 3 §3's keep-alive gap; reply doubles as restart detector), `set_attribute_config` full version ladder (wire op names are `set_attribute_config*`, not cppTango's internal `set_attr_config` — found live via `BAD_OPERATION`). | ✅ live end-to-end proof (`tango-pump/tests/live_pump.rs`): exact events==rows reconciliation on shutdown, zero ingest drops, keep-alive live; flood bench (`tango-zmq-events/examples/flood_bench.rs`): ~646k ev/s scalar sustained through the consumer actor, ~126k ev/s at 2.2 KB frames, zero sink drops (docs/19 for the numbers and the zeromq PUB findings) |
 
 ## `Group` — cppTango reflection and gap analysis (post-C9)
 

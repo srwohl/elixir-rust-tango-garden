@@ -22,7 +22,8 @@ use tango_types::generated::{
     DevPipeData, ErrSeverity, TangoAny,
 };
 pub use tango_zmq_events::consumer::SubscriptionId;
-use tango_zmq_events::consumer::{ConsumerError, ConsumerHandle, HEARTBEAT_TIMEOUT_REASON};
+pub use tango_zmq_events::consumer::HEARTBEAT_TIMEOUT_REASON;
+use tango_zmq_events::consumer::{ConsumerError, ConsumerHandle};
 pub use tango_zmq_events::wire::EventKind as EventType;
 use tango_zmq_events::wire::EventPayload;
 
@@ -445,18 +446,25 @@ impl DeviceProxy {
     }
 
     /// Like [`Self::subscribe_event`], but instead of returning a dedicated
-    /// [`EventStream`], feeds every decode of this subscription into `sink`
-    /// — a channel already shared by other subscriptions (docs/18 §5's
-    /// large-array case: N attributes drained by one scan loop instead of
-    /// N). Returns the [`SubscriptionId`] this subscription's events will
-    /// carry in `sink`. `sink` unsubscribes every subscription it was ever
-    /// given on its own `Drop`, the same way `EventStream` unsubscribes
-    /// itself — just fanned out over every id it collected instead of one.
+    /// [`EventStream`], feeds every decode of this subscription into the
+    /// sink behind `sink` — a channel already shared by other subscriptions
+    /// (docs/18 §5's large-array case: N attributes drained by one scan loop
+    /// instead of N). Returns the [`SubscriptionId`] this subscription's
+    /// events will carry in the sink. The sink unsubscribes every
+    /// subscription it was ever given on its own `Drop`, the same way
+    /// `EventStream` unsubscribes itself — just fanned out over every id it
+    /// collected instead of one.
+    ///
+    /// Takes a [`SinkHandle`] (see [`EventSink::handle`]) rather than the
+    /// sink itself so a subscription manager can add/remove subscriptions
+    /// concurrently — including *while* another task holds the sink `&mut`
+    /// in a drain loop, the exact shape a bulk ingestor's startup and
+    /// resubscribe paths need.
     pub async fn subscribe_event_into(
         &self,
         attribute: &str,
         event_type: EventType,
-        sink: &mut EventSink,
+        sink: &SinkHandle,
     ) -> Result<SubscriptionId, EventError> {
         let (name, rendezvous) = self.rendezvous(attribute, event_type).await?;
 
@@ -472,24 +480,51 @@ impl DeviceProxy {
                 Arc::from(name.as_str()),
                 Arc::from(attribute),
                 sink.tx.clone(),
-                Arc::clone(&sink.missed),
+                Arc::clone(&sink.shared.missed),
             )
             .await?;
-        sink.consumer.get_or_insert(consumer);
-        sink.ids.push(id);
+        let _ = sink.shared.consumer.set(consumer);
+        sink.shared.ids.lock().unwrap().push(id);
         Ok(id)
     }
 
+    /// Re-run the `ZmqEventSubscriptionChange` "subscribe" handshake for an
+    /// attribute this client is already subscribed to, without touching the
+    /// local subscription at all — the client half of cppTango's
+    /// `KeepAliveThread` keep-alive (docs/18 axis 3 §3's "not yet built"
+    /// note): a Tango server expires event subscriptions that are never
+    /// re-confirmed, so any long-lived subscription must re-issue this call
+    /// periodically (cppTango's own period is well under the server's
+    /// timeout; every ~3 minutes is safe) or the server silently stops
+    /// publishing while the local ZMQ filter sits waiting forever.
+    ///
+    /// Returns the rendezvous the server answered with, so a caller can
+    /// compare it against the previous answer: a changed event endpoint
+    /// means the server restarted since the subscription was made — the
+    /// existing actor subscription points at a dead publisher and should be
+    /// rebuilt (unsubscribe + `subscribe_event_into` again), even if no
+    /// heartbeat-loss event was ever observed (e.g. it was dropped by a
+    /// full sink during an overload).
+    pub async fn confirm_event_subscription(
+        &self,
+        attribute: &str,
+        event_type: EventType,
+    ) -> Result<EventRendezvous, EventError> {
+        let (_name, rendezvous) = self.rendezvous(attribute, event_type).await?;
+        Ok(rendezvous)
+    }
+
     /// Shared by [`Self::subscribe_event`]/[`Self::subscribe_event_into`]/
-    /// [`run_stateless_supervisor`]: resolve this device's admin device and
-    /// run the `ZmqEventSubscriptionChange` rendezvous handshake (docs/04).
+    /// [`Self::confirm_event_subscription`]/[`run_stateless_supervisor`]:
+    /// resolve this device's admin device and run the
+    /// `ZmqEventSubscriptionChange` rendezvous handshake (docs/04).
     /// Returns this device's own name alongside the rendezvous since every
     /// caller stamps it onto every event it delivers.
     async fn rendezvous(
         &self,
         attribute: &str,
         event_type: EventType,
-    ) -> Result<(String, Rendezvous), EventError> {
+    ) -> Result<(String, EventRendezvous), EventError> {
         let name = self.cached_name().await.map_err(EventError::Invoke)?;
         let admin = self.admin().await.map_err(EventError::Admin)?;
 
@@ -615,11 +650,17 @@ fn stateless_pending_payload() -> EventPayload {
     }])
 }
 
-struct Rendezvous {
-    heartbeat_endpoint: String,
-    event_endpoint: String,
-    event_topic: String,
-    heartbeat_topic: String,
+/// The ZMQ rendezvous a device's `ZmqEventSubscriptionChange` answered with
+/// — where its events and heartbeats publish, and the two SUB filters that
+/// select them. Public (and comparable) so a keep-alive caller
+/// ([`DeviceProxy::confirm_event_subscription`]) can detect a server restart
+/// by the answer changing between confirmations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRendezvous {
+    pub heartbeat_endpoint: String,
+    pub event_endpoint: String,
+    pub event_topic: String,
+    pub heartbeat_topic: String,
 }
 
 /// Parse `ZmqEventSubscriptionChange`'s `DevVarLongStringArray` reply
@@ -630,13 +671,13 @@ struct Rendezvous {
 /// (to locate the real topic/endpoint) and then dropped, but `channel_name`
 /// (the last element) is kept as `heartbeat_topic` — the SUB filter the
 /// heartbeat socket needs (docs/18 C8), distinct from `event_topic`.
-fn parse_rendezvous(reply: TangoAny) -> Result<Rendezvous, EventError> {
+fn parse_rendezvous(reply: TangoAny) -> Result<EventRendezvous, EventError> {
     let arr = match reply {
         TangoAny::DevVarLongStringArray(v) => v,
         other => return Err(EventError::UnexpectedReply(other)),
     };
     match arr.svalue.as_slice() {
-        [heartbeat, event, rest @ ..] if rest.len() >= 2 => Ok(Rendezvous {
+        [heartbeat, event, rest @ ..] if rest.len() >= 2 => Ok(EventRendezvous {
             heartbeat_endpoint: heartbeat.clone(),
             event_endpoint: event.clone(),
             event_topic: rest[rest.len() - 2].clone(),
@@ -655,22 +696,62 @@ fn parse_rendezvous(reply: TangoAny) -> Result<Rendezvous, EventError> {
 /// the actor itself increments it, on the other side of the channel, when
 /// `try_send` finds the sink full.
 ///
-/// Every subscription [`DeviceProxy::subscribe_event_into`] adds is
+/// Every subscription added via [`DeviceProxy::subscribe_event_into`] is
 /// unsubscribed automatically when this sink drops (`Drop`, below) — the
 /// same guarantee `EventStream` gives for its one subscription, generalized
-/// over however many this sink has collected.
+/// over however many this sink has collected. This type is the *drain* half;
+/// subscriptions are added through the clonable [`SinkHandle`]
+/// ([`Self::handle`]), so a subscription manager can keep subscribing,
+/// unsubscribing, and rebuilding while a pump task holds this half `&mut`
+/// in its drain loop.
 pub struct EventSink {
-    tx: mpsc::Sender<tango_zmq_events::consumer::SinkEvent>,
     rx: mpsc::Receiver<tango_zmq_events::consumer::SinkEvent>,
+    handle: SinkHandle,
+}
+
+/// The subscribe half of an [`EventSink`], cheap to clone and free of the
+/// receiver: everything [`DeviceProxy::subscribe_event_into`] needs to add a
+/// subscription (the shared `tx`, the shared `missed` counter) plus the
+/// bookkeeping `EventSink`'s `Drop` uses to unsubscribe them all. Holding a
+/// `SinkHandle` does not keep the subscriptions alive — dropping the
+/// `EventSink` itself unsubscribes everything regardless of outstanding
+/// handles (nobody is draining anymore, so delivery would only fill the
+/// channel and count misses).
+#[derive(Clone)]
+pub struct SinkHandle {
+    tx: mpsc::Sender<tango_zmq_events::consumer::SinkEvent>,
+    shared: Arc<SinkShared>,
+}
+
+/// State shared between an [`EventSink`] and every [`SinkHandle`] cloned
+/// from it.
+struct SinkShared {
+    /// Incremented by the consumer actor when `try_send` finds the sink
+    /// full — its own `Arc` (not a plain field) because the actor holds a
+    /// clone on the other side of the channel.
     missed: Arc<AtomicU64>,
     /// The process-wide consumer actor (docs/18 decision 6 — there is only
     /// ever one; `registry::consumer_handle()` is a cached singleton, so
     /// every subscription this sink collects resolves to a clone of the
-    /// *same* handle) plus every id it handed out, so `Drop` can unsubscribe
-    /// them all through one shared handle rather than a redundant clone per
-    /// subscription.
-    consumer: Option<tango_zmq_events::consumer::ConsumerHandle>,
-    ids: Vec<SubscriptionId>,
+    /// *same* handle, and `OnceLock::set` losing a race just drops a
+    /// redundant clone) plus every id it handed out, so unsubscribe — one
+    /// id or all of them on `Drop` — goes through one shared handle.
+    consumer: std::sync::OnceLock<ConsumerHandle>,
+    ids: StdMutex<Vec<SubscriptionId>>,
+}
+
+impl SinkHandle {
+    /// Drop one subscription from the sink without touching the others —
+    /// the resubscribe half of a supervised ingest (a heartbeat-lost
+    /// subscription must be unsubscribed before `subscribe_event_into` is
+    /// called again for the same attribute, or the topic ends up with two
+    /// sink targets and every event delivered twice).
+    pub fn unsubscribe(&self, id: SubscriptionId) {
+        self.shared.ids.lock().unwrap().retain(|i| *i != id);
+        if let Some(consumer) = self.shared.consumer.get() {
+            consumer.unsubscribe(id);
+        }
+    }
 }
 
 impl EventSink {
@@ -681,12 +762,35 @@ impl EventSink {
     pub fn with_capacity(capacity: usize) -> Self {
         let (tx, rx) = mpsc::channel(capacity);
         Self {
-            tx,
             rx,
-            missed: Arc::new(AtomicU64::new(0)),
-            consumer: None,
-            ids: Vec::new(),
+            handle: SinkHandle {
+                tx,
+                shared: Arc::new(SinkShared {
+                    missed: Arc::new(AtomicU64::new(0)),
+                    consumer: std::sync::OnceLock::new(),
+                    ids: StdMutex::new(Vec::new()),
+                }),
+            },
         }
+    }
+
+    /// The subscribe half — pass to [`DeviceProxy::subscribe_event_into`],
+    /// clone freely across tasks.
+    pub fn handle(&self) -> SinkHandle {
+        self.handle.clone()
+    }
+
+    /// See [`SinkHandle::unsubscribe`].
+    pub fn unsubscribe(&self, id: SubscriptionId) {
+        self.handle.unsubscribe(id);
+    }
+
+    /// Events dropped by the overflow policy (a full sink at actor
+    /// `try_send` time) since the last [`Self::drain`]/[`Self::next_batch`]
+    /// call — for a consumer built on [`Self::next`], which never touches
+    /// the counter itself. Resets the counter.
+    pub fn take_missed(&self) -> u64 {
+        self.handle.shared.missed.swap(0, Ordering::Relaxed)
     }
 
     /// Await the next event from any subscription feeding this sink
@@ -707,7 +811,7 @@ impl EventSink {
         }
         Drained {
             events,
-            missed: self.missed.swap(0, Ordering::Relaxed),
+            missed: self.take_missed(),
         }
     }
 
@@ -727,7 +831,7 @@ impl EventSink {
         let Some(first) = self.rx.recv().await else {
             return Drained {
                 events,
-                missed: self.missed.swap(0, Ordering::Relaxed),
+                missed: self.take_missed(),
             };
         };
         events.push(event_from_sink(first));
@@ -742,7 +846,7 @@ impl EventSink {
 
         Drained {
             events,
-            missed: self.missed.swap(0, Ordering::Relaxed),
+            missed: self.take_missed(),
         }
     }
 
@@ -764,9 +868,10 @@ impl EventSink {
 
 impl Drop for EventSink {
     fn drop(&mut self) {
-        if let Some(consumer) = &self.consumer {
-            for id in &self.ids {
-                consumer.unsubscribe(*id);
+        let shared = &self.handle.shared;
+        if let Some(consumer) = shared.consumer.get() {
+            for id in shared.ids.lock().unwrap().drain(..) {
+                consumer.unsubscribe(id);
             }
         }
     }

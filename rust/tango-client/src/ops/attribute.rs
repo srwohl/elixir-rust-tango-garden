@@ -100,6 +100,69 @@ impl DeviceProxy {
         Ok(canonical::lift_AttributeValue_5(&v))
     }
 
+    /// The write side of [`DeviceProxy::get_attribute_config`], at whatever
+    /// `set_attribute_config*` shape this proxy's negotiated IDL version speaks —
+    /// the round-trip cppTango archivers rely on to configure event
+    /// properties *at the source* (`event_period`, `archive_period`,
+    /// `abs_change`/`rel_change`, …): read the config, edit `event_prop`,
+    /// write it back, and the server applies it live to a running device —
+    /// no restart, no separate Database write (the server persists it).
+    /// A canonical config this proxy's IDL version cannot express reports
+    /// [`InvokeError::Project`] rather than silently dropping fields.
+    pub async fn set_attribute_config(
+        &self,
+        configs: &[AttributeConfig],
+    ) -> Result<(), InvokeError> {
+        let idl = self.idl_version();
+        if idl >= 5 {
+            let wire: Vec<AttributeConfig_5> = configs
+                .iter()
+                .map(canonical::project_AttributeConfig_5)
+                .collect::<Result<_, _>>()
+                .map_err(InvokeError::Project)?;
+            let mut w = CdrWriter::new();
+            wire.cdr_encode(&mut w);
+            super::clnt_ident().cdr_encode(&mut w);
+            self.invoke(5, "set_attribute_config_5", &w.into_bytes())
+                .await?;
+        } else if idl >= 4 {
+            // Device_4 keeps the `_3` config shape but adds the client
+            // identity parameter (for locking checks), hence the distinct
+            // op with an unchanged carrier.
+            let wire: Vec<AttributeConfig_3> = configs
+                .iter()
+                .map(canonical::project_AttributeConfig_3)
+                .collect::<Result<_, _>>()
+                .map_err(InvokeError::Project)?;
+            let mut w = CdrWriter::new();
+            wire.cdr_encode(&mut w);
+            super::clnt_ident().cdr_encode(&mut w);
+            self.invoke(4, "set_attribute_config_4", &w.into_bytes())
+                .await?;
+        } else if idl >= 3 {
+            let wire: Vec<AttributeConfig_3> = configs
+                .iter()
+                .map(canonical::project_AttributeConfig_3)
+                .collect::<Result<_, _>>()
+                .map_err(InvokeError::Project)?;
+            let mut w = CdrWriter::new();
+            wire.cdr_encode(&mut w);
+            self.invoke(3, "set_attribute_config_3", &w.into_bytes())
+                .await?;
+        } else {
+            let wire: Vec<WireAttributeConfig> = configs
+                .iter()
+                .map(canonical::project_AttributeConfig)
+                .collect::<Result<_, _>>()
+                .map_err(InvokeError::Project)?;
+            let mut w = CdrWriter::new();
+            wire.cdr_encode(&mut w);
+            self.invoke(1, "set_attribute_config", &w.into_bytes())
+                .await?;
+        }
+        Ok(())
+    }
+
     /// `Device_4::write_attributes_4([value], <this client's identity>)`.
     /// `value` is projected to the wire `AttributeValue_4`; a canonical
     /// value this proxy's IDL version cannot express (docs/18 decision 5's
@@ -367,6 +430,80 @@ mod tests {
         check(4, "get_attribute_config_3").await;
         check(2, "get_attribute_config_2").await;
         check(1, "get_attribute_config").await;
+    }
+
+    /// Proves the ladder in `set_attribute_config` calls the op matching
+    /// this proxy's negotiated `idl_version` — including `set_attribute_config_4`,
+    /// which `get_attribute_config`'s ladder has no counterpart for (the
+    /// read side reuses `_3` at IDL 4; the write side has its own op because
+    /// Device_4 added the client-identity parameter).
+    #[tokio::test]
+    async fn set_attribute_config_dispatches_by_idl_version() {
+        async fn check(idl_version: u8, expect_op: &'static str) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let expect_op_owned = expect_op.to_string();
+
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let frame = read_full_message(&mut stream, &mut buf).await;
+                let req = giop::parse_request(&frame).unwrap();
+                assert_eq!(req.operation, expect_op_owned);
+
+                // Decode the carrier the op prescribes, proving the body
+                // actually holds that shape (not just the right op name).
+                let mut r = req.body_reader(&frame);
+                let name = match req.operation.as_str() {
+                    "set_attribute_config_5" => <Vec<AttributeConfig_5> as Cdr>::cdr_decode(&mut r)
+                        .unwrap()[0]
+                        .name
+                        .clone(),
+                    "set_attribute_config_4" | "set_attribute_config_3" => {
+                        <Vec<AttributeConfig_3> as Cdr>::cdr_decode(&mut r).unwrap()[0]
+                            .name
+                            .clone()
+                    }
+                    "set_attribute_config" => <Vec<WireAttributeConfig> as Cdr>::cdr_decode(&mut r)
+                        .unwrap()[0]
+                        .name
+                        .clone(),
+                    other => panic!("unexpected op {other}"),
+                };
+                assert_eq!(name, "x");
+
+                stream
+                    .write_all(&reply_for(req.request_id, |_w| {}))
+                    .await
+                    .unwrap();
+            });
+
+            let ior_str = Ior::build_versioned(
+                format!("IDL:Tango/Device_{idl_version}:1.0"),
+                "127.0.0.1",
+                port,
+                b"dev/a/1".to_vec(),
+                (1, 0),
+            )
+            .encode();
+            let dev = DeviceProxy::from_ior_str(&ior_str).unwrap();
+            // A config lifted from the base shape projects at every tier
+            // this test exercises the base op with; a `_5` lift covers the
+            // richer tiers.
+            let cfg = if idl_version >= 3 {
+                canonical::lift_AttributeConfig_5(&minimal_config_5("x"))
+            } else {
+                canonical::lift_AttributeConfig(&minimal_config("x"))
+            };
+            dev.set_attribute_config(&[cfg]).await.expect("set config");
+
+            server.await.unwrap();
+        }
+
+        check(5, "set_attribute_config_5").await;
+        check(4, "set_attribute_config_4").await;
+        check(3, "set_attribute_config_3").await;
+        check(1, "set_attribute_config").await;
     }
 
     #[tokio::test]

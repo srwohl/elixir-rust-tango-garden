@@ -166,10 +166,11 @@ async fn sink_path(dev: &DeviceProxy) {
     }
 
     let mut sink = EventSink::with_capacity(1024);
+    let handle = sink.handle();
     let mut ids = HashSet::new();
     for attr in attrs {
         let id = dev
-            .subscribe_event_into(attr, EventType::Periodic, &mut sink)
+            .subscribe_event_into(attr, EventType::Periodic, &handle)
             .await
             .unwrap_or_else(|e| panic!("subscribe_event_into({attr}): {e:?}"));
         ids.insert(id);
@@ -265,7 +266,7 @@ async fn next_batch_path(dev: &DeviceProxy) {
     // Same age-cap proof, merged-sink shape: `short_scalar` is already
     // polled at 1000ms from `sink_path`.
     let mut sink = EventSink::with_capacity(1024);
-    dev.subscribe_event_into("short_scalar", EventType::Periodic, &mut sink)
+    dev.subscribe_event_into("short_scalar", EventType::Periodic, &sink.handle())
         .await
         .unwrap_or_else(|e| panic!("subscribe_event_into(short_scalar): {e:?}"));
 

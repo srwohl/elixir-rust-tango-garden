@@ -469,7 +469,10 @@ async fn unsubscribe(State(state): State<Arc<AppState>>, Path(id): Path<u64>) ->
 /// the browser calls this whenever a device is (re-)selected so its Sub/Unsub
 /// buttons reflect real server state instead of client-side memory that can
 /// desync across a device switch or a page reload.
-async fn list_subscriptions(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult {
+async fn list_subscriptions(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> ApiResult {
     let subs = state.events.list_streams(&name).await;
     Ok(Json(json!(subs
         .iter()

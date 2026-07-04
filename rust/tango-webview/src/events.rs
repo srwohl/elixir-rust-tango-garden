@@ -71,7 +71,11 @@ impl EventHub {
     ) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let tx = self.tx.clone();
-        let (dev, at, et) = (device_label.clone(), attr.clone(), format!("{event_type:?}"));
+        let (dev, at, et) = (
+            device_label.clone(),
+            attr.clone(),
+            format!("{event_type:?}"),
+        );
         let handle = tokio::spawn(async move {
             let mut stream = match proxy.subscribe_event(&attr, event_type, 256).await {
                 Ok(s) => s,
@@ -152,12 +156,13 @@ impl EventHub {
             }
         }
 
-        let mut sink = EventSink::with_capacity(8192);
+        let sink = EventSink::with_capacity(8192);
+        let sink_handle = sink.handle();
         let mut subscribed = Vec::new();
         let mut failed = Vec::new();
         for attr in attrs {
             match proxy
-                .subscribe_event_into(&attr, event_type, &mut sink)
+                .subscribe_event_into(&attr, event_type, &sink_handle)
                 .await
             {
                 Ok(_id) => subscribed.push(attr),

@@ -1,0 +1,17 @@
+[package]
+name = "tango-pump"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "High-rate event ingest pipeline: many subscriptions -> one sink -> batched fan-out to durable outputs, live taps, and a last-value cache."
+
+[dependencies]
+tango-client = { path = "../tango-client" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc", "std"] }
+
+[dev-dependencies]
+tango-types = { path = "../tango-types" }
+tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
