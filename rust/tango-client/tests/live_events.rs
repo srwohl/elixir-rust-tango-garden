@@ -29,7 +29,7 @@
 //! ```
 
 use std::collections::HashSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tango_client::{AdminOpError, Database, DeviceProxy, EventSink, EventType, EventValue};
 
@@ -107,6 +107,7 @@ async fn live_events_stream_and_sink_proofs() {
 
     stream_path(&dev, &device_name).await;
     sink_path(&dev).await;
+    next_batch_path(&dev).await;
     stateless_path(&dev).await;
 }
 
@@ -206,6 +207,78 @@ async fn sink_path(dev: &DeviceProxy) {
         seen_attrs,
         attrs.iter().map(|s| s.to_string()).collect(),
         "expected a periodic event from every subscribed attribute within 5s"
+    );
+}
+
+/// `next_batch`'s two stopping conditions, each proven against real
+/// periodic events rather than assumed from the batching logic alone: a row
+/// cap that fires before the age ceiling (`double_scalar`, still subscribed
+/// and polled at 1000ms from `stream_path`), and an age cap that fires
+/// before the row cap could ever be reached — on both `EventStream` and
+/// `EventSink`, since the two implementations don't share code.
+async fn next_batch_path(dev: &DeviceProxy) {
+    let mut stream = dev
+        .subscribe_event("double_scalar", EventType::Periodic, 16)
+        .await
+        .unwrap_or_else(|e| panic!("subscribe_event: {e:?}"));
+
+    // Row cap: events arrive every ~1s, so 2 of them land well inside a 10s
+    // ceiling — proving the batch stopped because it hit `max_rows`, not
+    // because it waited out `max_age`.
+    let start = Instant::now();
+    let batch = stream.next_batch(2, Duration::from_secs(10)).await;
+    let elapsed = start.elapsed();
+    assert_eq!(
+        batch.events.len(),
+        2,
+        "expected the batch to stop at max_rows"
+    );
+    assert!(
+        elapsed < Duration::from_secs(8),
+        "row cap should have fired well before the 10s age ceiling, took {elapsed:?}"
+    );
+
+    // Age cap: ask for far more rows than could ever arrive in the window,
+    // so the batch must stop because `max_age` elapsed instead.
+    let start = Instant::now();
+    let batch = stream.next_batch(1000, Duration::from_millis(1500)).await;
+    let elapsed = start.elapsed();
+    assert!(
+        !batch.events.is_empty(),
+        "expected at least one double_scalar event"
+    );
+    assert!(
+        batch.events.len() < 1000,
+        "age cap should have fired long before 1000 rows could ever arrive"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(1400) && elapsed < Duration::from_secs(5),
+        "expected the batch to stop close to the 1.5s age ceiling, took {elapsed:?}"
+    );
+    for ev in &batch.events {
+        match &ev.value {
+            EventValue::Attribute(attr) => assert_eq!(attr.name, "double_scalar"),
+            other => panic!("expected an Attribute event, got {other:?}"),
+        }
+    }
+
+    // Same age-cap proof, merged-sink shape: `short_scalar` is already
+    // polled at 1000ms from `sink_path`.
+    let mut sink = EventSink::with_capacity(1024);
+    dev.subscribe_event_into("short_scalar", EventType::Periodic, &mut sink)
+        .await
+        .unwrap_or_else(|e| panic!("subscribe_event_into(short_scalar): {e:?}"));
+
+    let start = Instant::now();
+    let batch = sink.next_batch(1000, Duration::from_millis(1500)).await;
+    let elapsed = start.elapsed();
+    assert!(
+        !batch.events.is_empty(),
+        "expected at least one short_scalar event"
+    );
+    assert!(
+        elapsed >= Duration::from_millis(1400) && elapsed < Duration::from_secs(5),
+        "expected the sink batch to stop close to the 1.5s age ceiling, took {elapsed:?}"
     );
 }
 

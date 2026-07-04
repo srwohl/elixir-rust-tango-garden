@@ -61,7 +61,21 @@ pub(crate) async fn handle_for(
     let mut map = registry().lock().await;
 
     if let Some(inner) = map.get(&key).and_then(Weak::upgrade) {
-        return Ok(ConnectionHandle::from_inner(inner));
+        let handle = ConnectionHandle::from_inner(inner);
+        // `Weak::upgrade` succeeding only proves *someone* still holds a
+        // strong `ConnectionHandle` clone — not that its actor is still
+        // running. A caller with its own independent `DeviceProxy` to this
+        // same endpoint (e.g. `cached_admin`'s separate proxy, or two
+        // devices on one server each cached independently) can sit idle
+        // holding a clone of a handle whose actor already died; without
+        // this check that stale strong reference would block reaping
+        // forever, and every *new* lookup would keep receiving the same
+        // dead actor with no way to self-heal (see `ConnectionHandleInner`'s
+        // doc). Checking `is_alive()` explicitly decouples "still
+        // referenced" from "still able to answer a request".
+        if handle.is_alive() {
+            return Ok(handle);
+        }
     }
 
     let handle = ConnectionHandle::connect(host, port, version).await?;
@@ -212,6 +226,82 @@ mod tests {
         let r2 = h2.invoke(b"dev/a/1", "op", &[]).await.expect("invoke 2");
         assert_eq!(i32::cdr_decode(&mut r2.body_reader()).unwrap(), 7);
 
+        server.await.unwrap();
+    }
+
+    /// The bug found live under `tango-webview`: two independent lookups of
+    /// the same endpoint (e.g. a device's own proxy and its separately
+    /// cached admin device, or two devices on one server) share one actor.
+    /// If that actor dies while the *first* handle is simply never used
+    /// again (no call, so no chance to notice and evict) — not dropped,
+    /// just idle — its strong reference alone used to keep the registry's
+    /// `Weak` upgrading forever, so a brand new `handle_for` lookup kept
+    /// receiving the same dead actor indefinitely. `is_alive()` must let a
+    /// second lookup reconnect regardless of the first handle's fate.
+    #[tokio::test]
+    async fn a_dead_actor_is_replaced_even_while_another_handle_still_holds_it_idle() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            // First connection: accept, answer one request, then close the
+            // socket outright (simulating the transient death) instead of
+            // answering a second request.
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let parsed =
+                    giop::parse_request(&read_full_message(&mut stream, &mut buf).await).unwrap();
+                stream
+                    .write_all(&reply_for(parsed.request_id, 1))
+                    .await
+                    .unwrap();
+                // Dropping `stream` here closes the socket; the actor's
+                // next `stream.read` sees EOF/an error and the task ends.
+            }
+            // Second connection: the reconnect this test expects to happen.
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let parsed =
+                giop::parse_request(&read_full_message(&mut stream, &mut buf).await).unwrap();
+            stream
+                .write_all(&reply_for(parsed.request_id, 2))
+                .await
+                .unwrap();
+        });
+
+        // `h1` mimics a second, independent `DeviceProxy` to the same
+        // endpoint (e.g. `cached_admin`'s own proxy) — held here, never
+        // dropped, and never used again after the actor dies.
+        let h1 = handle_for("127.0.0.1", port, Version::V1_0).await.unwrap();
+        let r1 = h1.invoke(b"dev/a/1", "op", &[]).await.expect("invoke 1");
+        assert_eq!(i32::cdr_decode(&mut r1.body_reader()).unwrap(), 1);
+
+        // Give the actor's read loop a moment to observe the closed socket
+        // and mark itself dead before the next lookup races it.
+        for _ in 0..200 {
+            if !h1.is_alive() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(
+            !h1.is_alive(),
+            "actor should have died after the socket closed"
+        );
+
+        // A second, independent lookup (a different `DeviceProxy`'s own
+        // `connection_handle()` call) must reconnect, not hand back `h1`'s
+        // now-dead actor just because `h1` itself is still alive and
+        // referenced.
+        let h2 = handle_for("127.0.0.1", port, Version::V1_0).await.unwrap();
+        let r2 = h2
+            .invoke(b"dev/a/1", "op", &[])
+            .await
+            .expect("invoke 2 must reconnect, not reuse the dead actor");
+        assert_eq!(i32::cdr_decode(&mut r2.body_reader()).unwrap(), 2);
+
+        drop(h1);
         server.await.unwrap();
     }
 }

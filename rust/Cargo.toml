@@ -8,6 +8,7 @@ members = [
     "tango-server-api",
     "tango-client",
     "tango-zmq-events",
+    "tango-webview",
 ]
 
 [workspace.package]

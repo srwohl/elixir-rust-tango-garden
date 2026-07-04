@@ -11,7 +11,9 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -25,6 +27,20 @@ use tango_iiop::connection::{ClientConnection, ConnectionError, Event, Reply};
 /// can drain, which the striped-connection follow-up (docs/18 §3 named
 /// trade-off) is the real fix for.
 const COMMAND_QUEUE_DEPTH: usize = 256;
+
+/// Bound on the initial TCP handshake in [`ConnectionHandle::connect`]. A
+/// Database entry can point at a host that is registered/exported but no
+/// longer actually reachable — a server moved to a new IP after a network
+/// change, a decommissioned host, a firewalled port — and a bare
+/// `TcpStream::connect` has no timeout of its own: the OS can leave a `SYN`
+/// unanswered for minutes. Found live (not theoretical): `tango-webview`
+/// hung indefinitely fetching a device's `state` because that device's own
+/// Database entry (`sys/database/2`, i.e. the Database's self-registration)
+/// still pointed at a pre-network-change IP nothing was listening on
+/// anymore. Same order of magnitude as cppTango's own default connection
+/// timeout (`Tango::Connection`'s 3s default, `set_timeout_millis`'s
+/// namesake).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone)]
 pub enum InvokeError {
@@ -49,9 +65,25 @@ struct Command {
 /// The shared, `Weak`-reapable half of a [`ConnectionHandle`]; separated out
 /// so [`crate::registry`] can hold a `Weak` reference without depending on
 /// anything but the command channel.
+///
+/// `alive` exists because `Weak`-refcount reaping alone is not enough:
+/// `cached_admin`/a caller's own long-lived proxy can each hold an
+/// independent `DeviceProxy` (and therefore an independent strong
+/// `ConnectionHandle` clone) pointed at the *same* endpoint (docs/18
+/// decision 7 shares the actor, not the caching). If the actor dies while
+/// even one such holder is idle (never makes another call, so never runs
+/// `DeviceProxy::invoke`'s own evict-on-error), that holder's strong
+/// reference keeps the `Weak` upgradeable forever — the registry would keep
+/// handing out a handle to a dead actor to every *new* lookup too, with no
+/// way to self-heal. `alive` is set to `false` by the actor task itself the
+/// moment it ends, for any reason, so [`crate::registry::handle_for`] can
+/// tell "still referenced" from "still able to answer a request" and
+/// reconnect on the latter regardless of who else is still holding a stale
+/// clone (docs/18b-style finding, discovered live under `tango-webview`).
 #[derive(Debug)]
 pub(crate) struct ConnectionHandleInner {
     tx: mpsc::Sender<Command>,
+    alive: Arc<AtomicBool>,
 }
 
 /// A cheap, clonable handle to a shared per-endpoint connection actor.
@@ -66,10 +98,23 @@ impl ConnectionHandle {
     /// [`crate::registry::handle_for`] instead of calling it directly, so
     /// that two proxies to the same endpoint end up sharing one actor.
     pub async fn connect(host: &str, port: u16, version: giop::Version) -> io::Result<Self> {
-        let stream = TcpStream::connect((host, port)).await?;
+        let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port)))
+            .await
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("connect to {host}:{port} timed out after {CONNECT_TIMEOUT:?}"),
+                )
+            })??;
         let (tx, rx) = mpsc::channel(COMMAND_QUEUE_DEPTH);
-        tokio::spawn(run(stream, ClientConnection::new(version), rx));
-        Ok(Self(Arc::new(ConnectionHandleInner { tx })))
+        let alive = Arc::new(AtomicBool::new(true));
+        tokio::spawn(run(
+            stream,
+            ClientConnection::new(version),
+            rx,
+            Arc::clone(&alive),
+        ));
+        Ok(Self(Arc::new(ConnectionHandleInner { tx, alive })))
     }
 
     /// Invoke `operation` on `object_key` and await its reply. Many `invoke`
@@ -100,16 +145,42 @@ impl ConnectionHandle {
         Arc::downgrade(&self.0)
     }
 
+    /// Whether the actor behind this handle is still running — distinct
+    /// from whether this `Arc` is still alive (see [`ConnectionHandleInner`]'s
+    /// doc): a `Weak::upgrade` can succeed on a dead actor if some other
+    /// clone is still cached elsewhere.
+    pub(crate) fn is_alive(&self) -> bool {
+        self.0.alive.load(Ordering::Acquire)
+    }
+
     pub(crate) fn from_inner(inner: Arc<ConnectionHandleInner>) -> Self {
         Self(inner)
     }
+}
+
+/// Runs the actor body to completion, then marks `alive` false — for every
+/// exit path uniformly (socket death, protocol error, or a clean shutdown
+/// once every handle has dropped), so [`ConnectionHandle::is_alive`] is
+/// reliable regardless of which of `run_inner`'s several `return`s fired.
+async fn run(
+    stream: TcpStream,
+    conn: ClientConnection,
+    rx: mpsc::Receiver<Command>,
+    alive: Arc<AtomicBool>,
+) {
+    run_inner(stream, conn, rx).await;
+    alive.store(false, Ordering::Release);
 }
 
 /// The actor body: a single task owning the socket and the sans-io core,
 /// multiplexing commands in against replies out until the socket dies or
 /// every [`ConnectionHandle`] referencing it has been dropped (the mpsc
 /// channel closing is that signal).
-async fn run(mut stream: TcpStream, mut conn: ClientConnection, mut rx: mpsc::Receiver<Command>) {
+async fn run_inner(
+    mut stream: TcpStream,
+    mut conn: ClientConnection,
+    mut rx: mpsc::Receiver<Command>,
+) {
     let mut pending: HashMap<u32, oneshot::Sender<Result<Reply, InvokeError>>> = HashMap::new();
     let mut buf = [0u8; 64 * 1024];
     let mut rx_closed = false;

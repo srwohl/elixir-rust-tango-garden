@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tango Live View</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6b7280; --border: #d9dce1;
+    --accent: #2563eb; --bad: #b91c1c; --good: #15803d; --warn: #b45309; --panel: #f6f7f9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151a; --fg: #e6e8eb; --muted: #9aa1ab; --border: #2b3038; --panel: #1a1e24; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--bg); color: var(--fg);
+    display: grid; grid-template-columns: 270px 1fr 320px; grid-template-rows: 100vh;
+  }
+  aside, main { overflow-y: auto; padding: 12px; }
+  #sidebar { border-right: 1px solid var(--border); }
+  #log-col { border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  h2 { font-size: 16px; margin: 0; }
+  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 6px; }
+  h4 { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 4px 4px; }
+  button {
+    font: inherit; background: var(--panel); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 3px 8px; cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ok-flash { background: var(--good); color: white; border-color: var(--good); }
+  button.err-flash { background: var(--bad); color: white; border-color: var(--bad); }
+  button.link-like { background: none; border: none; color: var(--accent); text-decoration: underline; padding: 0; cursor: pointer; }
+  input, select {
+    font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 3px 6px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--border); font-size: 11px; }
+  .badge.admin { border-color: var(--warn); color: var(--warn); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; flex: none; }
+  .dot.good { background: var(--good); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
+  .dot.unknown { background: var(--muted); }
+  .tree-section { margin-bottom: 4px; }
+  .tree-domain > summary, .tree-family > summary { cursor: pointer; padding: 2px 0; }
+  .tree-domain, .tree-family { margin-left: 4px; }
+  .device-btn {
+    display: flex; align-items: center; width: 100%; text-align: left; background: none; border: none;
+    padding: 2px 4px 2px 14px; color: var(--fg); border-radius: 3px; font: inherit;
+  }
+  .device-btn:hover { background: var(--panel); }
+  .device-btn.selected { background: var(--accent); color: white; }
+  .device-btn.selected .dot { box-shadow: 0 0 0 2px rgba(255,255,255,.5); }
+  #offline-list { margin-top: 10px; font-size: 11px; color: var(--bad); }
+  .val { font-weight: 600; }
+  .val.flash { animation: flash .5s ease-out; }
+  @keyframes flash { from { background: var(--accent); color: white; } to { background: transparent; } }
+  .row-gap { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .period { width: 64px; }
+  pre.result { white-space: pre-wrap; word-break: break-all; background: var(--panel); padding: 6px; border-radius: 4px; max-height: 160px; overflow: auto; }
+  #log { flex: 1; overflow-y: auto; font-size: 11px; }
+  .log-line { padding: 2px 0; border-bottom: 1px dotted var(--border); }
+  .log-line.err { color: var(--bad); }
+  .log-line .t { color: var(--muted); }
+  section.card { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; background: var(--panel); }
+  #empty { color: var(--muted); }
+  .info-grid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; font-size: 12px; }
+  .info-grid dt { color: var(--muted); }
+  .info-grid dd { margin: 0; }
+  #toasts { position: fixed; top: 10px; right: 332px; display: flex; flex-direction: column; gap: 6px; z-index: 100; max-width: 360px; }
+  .toast {
+    padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg);
+    box-shadow: 0 2px 10px rgba(0,0,0,.2); font-size: 12px; animation: toast-in .12s ease-out;
+  }
+  .toast.ok { border-left: 3px solid var(--good); }
+  .toast.err { border-left: 3px solid var(--bad); color: var(--bad); }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  .spinner {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div id="toasts"></div>
+
+  <aside id="sidebar">
+    <div class="row-gap" style="justify-content: space-between;">
+      <h1>Tango</h1>
+      <button id="rescanBtn">Rescan</button>
+    </div>
+    <div id="host-line" class="muted"></div>
+    <div id="devices-tree"></div>
+    <h4>Servers (admin devices)</h4>
+    <div id="servers-tree"></div>
+    <div id="offline-list"></div>
+  </aside>
+
+  <main id="main">
+    <div id="empty">Select a device from the tree — the whole tree came from <code>Database::find_devices("*")</code>, nothing here is hardcoded. Devices and their admin/server processes are shown separately since an admin device (<code>dserver/...</code>) genuinely only has <code>State</code>/<code>Status</code> — it's not the device you probably want.</div>
+    <div id="device" style="display:none">
+      <div class="row-gap">
+        <h2 id="dev-name"></h2>
+        <span id="dev-admin-badge" class="badge admin" style="display:none">ADMIN / SERVER DEVICE</span>
+        <span id="dev-state" class="badge"></span>
+        <button id="pingBtn">Ping</button>
+        <button id="refreshBtn">Refresh</button>
+      </div>
+
+      <section class="card">
+        <h3 style="margin-top:0">Device Info</h3>
+        <dl class="info-grid" id="dev-info-grid"></dl>
+      </section>
+
+      <section class="card">
+        <h3 style="margin-top:0">Locking</h3>
+        <div id="lock-status" class="muted"></div>
+        <div class="row-gap">
+          <input id="lock-secs" type="number" value="10" class="period" title="validity seconds">
+          <button id="lockBtn">Lock</button>
+          <button id="unlockBtn">Unlock</button>
+          <label><input type="checkbox" id="unlock-force"> force</label>
+        </div>
+      </section>
+
+      <h3>Attributes</h3>
+      <div class="row-gap">
+        <input id="poll-all-period" type="number" value="1000" class="period" title="period (ms) applied to every attribute">
+        <button id="pollAllBtn">Poll all</button>
+        <button id="stopPollAllBtn">Stop all polling</button>
+      </div>
+      <table id="attr-table">
+        <thead><tr>
+          <th>name</th><th>fmt</th><th>type</th><th>rw</th><th>unit</th><th>value</th>
+          <th>read</th><th>write</th><th>poll (ms)</th><th>events</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row-gap">
+        <select id="sink-event-type">
+          <option>Periodic</option><option>Change</option><option>Archive</option><option>UserEvent</option>
+        </select>
+        <input id="sink-max-rows" type="number" value="200" class="period" title="max rows per sweep (EventSink::next_batch)">
+        <input id="sink-max-age-ms" type="number" value="500" class="period" title="max age per sweep, ms (EventSink::next_batch)">
+        <button id="sinkStartBtn">Subscribe all attrs &rarr; one EventSink (next_batch sweep)</button>
+        <button id="sinkStopBtn">Stop sink</button>
+      </div>
+
+      <h3>Commands</h3>
+      <table id="cmd-table">
+        <thead><tr><th>name</th><th>in</th><th>out</th><th>argin (JSON)</th><th></th><th>result</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <h3>Device properties (free-form: type any name — Tango has no generic "list property names" op)</h3>
+      <div class="row-gap">
+        <input id="prop-name" placeholder="property name">
+        <input id="prop-values" placeholder="comma-separated values" style="width:220px">
+        <button id="propGetBtn">Get</button>
+        <button id="propPutBtn">Put</button>
+        <button id="propDelBtn">Delete</button>
+      </div>
+      <pre id="prop-result" class="result"></pre>
+
+      <h3>Attribute properties</h3>
+      <div class="row-gap">
+        <input id="aprop-attr" placeholder="attribute name">
+        <input id="aprop-name" placeholder="property name (e.g. label, unit)">
+        <input id="aprop-values" placeholder="comma-separated values" style="width:200px">
+        <button id="apropGetBtn">Get</button>
+        <button id="apropPutBtn">Put</button>
+        <button id="apropDelBtn">Delete</button>
+      </div>
+      <pre id="aprop-result" class="result"></pre>
+
+      <h3>Group fan-out (ad-hoc, wildcard-resolved via the Database)</h3>
+      <div class="row-gap">
+        <input id="grp-pattern" placeholder="e.g. sys/tg_test/*" style="width:200px">
+        <button id="grpPingBtn">Ping group</button>
+      </div>
+      <div class="row-gap">
+        <input id="grp-attr" placeholder="attribute name">
+        <button id="grpReadBtn">Read attribute (fan-out)</button>
+      </div>
+      <div class="row-gap">
+        <input id="grp-cmd" placeholder="command name">
+        <input id="grp-cmd-intype" type="number" value="0" class="period" title="in_type code, 0=void">
+        <input id="grp-cmd-value" placeholder="argin JSON (if not void)">
+        <button id="grpCmdBtn">Command (fan-out)</button>
+      </div>
+      <pre id="grp-result" class="result"></pre>
+    </div>
+  </main>
+
+  <aside id="log-col">
+    <div class="row-gap" style="justify-content: space-between;">
+      <h3 style="margin:0">Live events (SSE)</h3>
+      <button id="clearLogBtn">Clear</button>
+    </div>
+    <div id="log"></div>
+  </aside>
+
+<script>
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+
+async function api(path, method='GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: body !== undefined ? {'Content-Type': 'application/json'} : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+const enc = (name) => encodeURIComponent(name);
+
+function parseInputValue(raw) {
+  raw = (raw ?? '').trim();
+  if (raw === '') return null;
+  try { return JSON.parse(raw); } catch (e) {}
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  const n = Number(raw);
+  if (raw !== '' && !Number.isNaN(n)) return n;
+  return raw;
+}
+
+// ---- feedback: log panel + toasts + busy buttons -------------------------
+
+function logLine(text, isErr) {
+  const div = document.createElement('div');
+  div.className = 'log-line' + (isErr ? ' err' : '');
+  const t = new Date().toLocaleTimeString();
+  div.innerHTML = `<span class="t">${t}</span> ${text}`;
+  const log = $('#log');
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  while (log.children.length > 300) log.removeChild(log.firstChild);
+}
+
+function toast(text, isErr) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : ' ok');
+  el.textContent = text;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .2s'; }, 2600);
+  setTimeout(() => el.remove(), 2900);
+}
+
+// Every user-triggered action goes through this: visible feedback (toast +
+// log) no matter how narrow the browser window is, not just a line in the
+// far-right log column a user might not be looking at.
+function notify(text, isErr) {
+  toast(text, isErr);
+  logLine(text, isErr);
+}
+
+// Disables `btn` and shows a spinner while `fn` runs, then flashes green/red
+// based on outcome — "no feedback when clicked" fixed at the source: every
+// button call site below wraps its handler in this.
+async function withFeedback(btn, fn) {
+  const original = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const result = await fn();
+    btn.innerHTML = original;
+    btn.disabled = false;
+    btn.classList.add('ok-flash');
+    setTimeout(() => btn.classList.remove('ok-flash'), 400);
+    return result;
+  } catch (e) {
+    btn.innerHTML = original;
+    btn.disabled = false;
+    btn.classList.add('err-flash');
+    setTimeout(() => btn.classList.remove('err-flash'), 700);
+    throw e;
+  }
+}
+
+function onClick(btn, label, fn) {
+  btn.onclick = async () => {
+    try {
+      await withFeedback(btn, fn);
+    } catch (e) {
+      notify(`${label}: ${e.message}`, true);
+    }
+  };
+}
+
+// ---- tree / sidebar --------------------------------------------------
+
+let currentDevice = null;
+let currentDetail = null;
+let subsByAttr = {}; // attr name -> sub_id, re-synced from the server per device
+
+function stateDotClass(state) {
+  if (!state) return 'unknown';
+  if (['RUNNING', 'ON', 'OPEN', 'EXTRACT', 'INSERT'].includes(state)) return 'good';
+  if (['MOVING', 'STANDBY', 'INIT', 'CLOSE'].includes(state)) return 'warn';
+  if (['FAULT', 'ALARM', 'DISABLE', 'UNKNOWN'].includes(state)) return 'bad';
+  return 'unknown';
+}
+
+let lastTreeData = null;
+
+async function loadTree() {
+  const data = await api('/api/tree');
+  lastTreeData = data;
+  $('#host-line').textContent = `${data.flat.length} device(s) discovered`;
+
+  const isServer = (domain) => domain === 'dserver';
+  const domains = Object.keys(data.tree).sort();
+
+  renderTreeSection($('#devices-tree'), data, domains.filter(d => !isServer(d)));
+  renderTreeSection($('#servers-tree'), data, domains.filter(isServer));
+
+  const offEl = $('#offline-list');
+  offEl.innerHTML = data.offline.length ? '<h4>Offline / unreachable</h4>' : '';
+  for (const o of data.offline) {
+    const line = document.createElement('div');
+    line.textContent = o.name;
+    line.title = o.error;
+    offEl.appendChild(line);
+  }
+
+  // Seed the group-fan-out pattern with a real, discovered non-admin
+  // domain — no hardcoded device family, just the first one found.
+  const patternInput = $('#grp-pattern');
+  const realDomains = domains.filter(d => !isServer(d));
+  if (!patternInput.value && realDomains.length) {
+    patternInput.value = `${realDomains[0]}/*`;
+  }
+
+  $$('.device-btn').forEach(b => b.classList.toggle('selected', b.title === currentDevice));
+}
+
+function renderTreeSection(container, data, domains) {
+  container.innerHTML = '';
+  for (const domain of domains) {
+    const families = data.tree[domain];
+    const dEl = document.createElement('details');
+    dEl.className = 'tree-domain';
+    dEl.open = domains.length <= 3;
+    dEl.innerHTML = `<summary>${domain}</summary>`;
+    for (const family of Object.keys(families).sort()) {
+      const fEl = document.createElement('details');
+      fEl.className = 'tree-family';
+      fEl.open = true;
+      fEl.innerHTML = `<summary>${family}</summary>`;
+      for (const member of families[family].sort()) {
+        const full = `${domain}/${family}/${member}`;
+        const state = data.states[full];
+        const btn = document.createElement('button');
+        btn.className = 'device-btn';
+        btn.title = full;
+        btn.innerHTML = `<span class="dot ${stateDotClass(state)}"></span>${member}`;
+        btn.onclick = () => selectDevice(full);
+        fEl.appendChild(btn);
+      }
+      dEl.appendChild(fEl);
+    }
+    container.appendChild(dEl);
+  }
+}
+
+onClick($('#rescanBtn'), 'rescan', async () => {
+  await api('/api/rescan', 'POST');
+  await loadTree();
+  notify('rescanned device tree');
+});
+$('#clearLogBtn').onclick = () => { $('#log').innerHTML = ''; };
+
+// ---- device detail -----------------------------------------------------
+
+async function selectDevice(name) {
+  currentDevice = name;
+  subsByAttr = {};
+  $$('.device-btn').forEach(b => b.classList.toggle('selected', b.title === name));
+  $('#empty').style.display = 'none';
+  $('#device').style.display = '';
+  await refreshDevice();
+}
+
+async function refreshDevice() {
+  if (!currentDevice) return;
+  let detail;
+  try {
+    detail = await api(`/api/device/${enc(currentDevice)}`);
+  } catch (e) {
+    notify(`load ${currentDevice}: ${e.message}`, true);
+    return;
+  }
+  currentDetail = detail;
+  $('#dev-name').textContent = detail.name;
+  $('#dev-state').textContent = detail.state || 'unknown';
+  $('#dev-state').className = 'badge';
+  $('#dev-admin-badge').style.display = detail.name.startsWith('dserver/') ? '' : 'none';
+  renderInfoGrid(detail);
+  renderLock(detail);
+  renderAttributes(detail.attributes);
+  renderCommands(detail.commands);
+  await syncSubscriptions();
+}
+
+function jumpTo(name) {
+  return `<button class="link-like" data-jump="${name}">${name}</button>`;
+}
+
+function renderInfoGrid(d) {
+  const rows = [
+    ['Type ID', d.type_id || '—'],
+    ['IDL version', d.idl_version],
+    ['Endpoint', `${d.endpoint.host}:${d.endpoint.port}`],
+    ['Admin device', d.adm_name ? jumpTo(d.adm_name) : '—'],
+    ['Status', `<span class="muted">${(d.status || '').trim().replace(/\n/g, '<br>')}</span>`],
+  ];
+  if (d.info) {
+    rows.push(
+      ['Class', d.info.dev_class],
+      ['Server', d.info.server_id],
+      ['Server host', d.info.server_host],
+      ['Server version', d.info.server_version],
+      ['Doc URL', d.info.doc_url ? `<a href="${d.info.doc_url}" target="_blank" rel="noopener">${d.info.doc_url}</a>` : '—'],
+    );
+  }
+  rows.push(['Polling status', d.polling_status.length ? `${d.polling_status.length} object(s) polled` : 'nothing polled']);
+
+  const grid = $('#dev-info-grid');
+  grid.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const jumpBtn = grid.querySelector('[data-jump]');
+  if (jumpBtn) jumpBtn.onclick = () => selectDevice(jumpBtn.dataset.jump);
+}
+
+function renderLock(detail) {
+  $('#lock-status').textContent =
+    `locked=${detail.locked} locked_by_me=${detail.locked_by_me}`;
+}
+
+$('#refreshBtn').onclick = refreshDevice;
+onClick($('#pingBtn'), 'ping', async () => {
+  const r = await api(`/api/device/${enc(currentDevice)}/ping`, 'POST');
+  notify(`ping ${currentDevice}: ${r.ok ? 'alive' : 'FAILED ' + r.error}`, !r.ok);
+  refreshDevice();
+});
+onClick($('#lockBtn'), 'lock', async () => {
+  await api(`/api/device/${enc(currentDevice)}/lock`, 'POST', {validity_secs: Number($('#lock-secs').value)});
+  notify(`locked ${currentDevice}`);
+  refreshDevice();
+});
+onClick($('#unlockBtn'), 'unlock', async () => {
+  await api(`/api/device/${enc(currentDevice)}/unlock`, 'POST', {force: $('#unlock-force').checked});
+  notify(`unlocked ${currentDevice}`);
+  refreshDevice();
+});
+
+// ---- attributes ---------------------------------------------------------
+
+const EVENT_TYPES = ['Periodic', 'Change', 'Archive', 'UserEvent', 'AttrConf', 'DataReady', 'InterfaceChange', 'Pipe', 'Alarm'];
+
+function renderAttributes(attrs) {
+  const tbody = $('#attr-table tbody');
+  tbody.innerHTML = '';
+  for (const a of attrs) {
+    const tr = document.createElement('tr');
+    tr.dataset.attr = a.name;
+    const writable = a.writable === 'WRITE' || a.writable === 'READ_WRITE';
+
+    tr.innerHTML = `
+      <td>${a.name}</td>
+      <td>${a.data_format}</td>
+      <td>${a.data_type_name}</td>
+      <td>${a.writable}</td>
+      <td>${a.unit && a.unit !== 'No unit' ? a.unit : ''}</td>
+      <td class="val">–</td>
+      <td><button class="read">Read</button></td>
+      <td>${writable ? `<input class="write-input" size="10" placeholder="value"><button class="write">Write</button>` : ''}</td>
+      <td><input type="number" class="period" value="1000"><button class="poll">Poll</button><button class="stoppoll">Stop</button></td>
+      <td>
+        <select class="evtype">${EVENT_TYPES.map(t => `<option>${t}</option>`).join('')}</select>
+        <button class="sub">Sub</button>
+        <button class="unsub" disabled>Unsub</button>
+      </td>
+    `;
+
+    onClick(tr.querySelector('.read'), `read ${a.name}`, () => readAttr(a.name, tr));
+    if (writable) {
+      onClick(tr.querySelector('.write'), `write ${a.name}`, () => writeAttr(a.name, tr));
+    }
+    onClick(tr.querySelector('.poll'), `poll ${a.name}`, () => pollAttr(a.name, tr, 'poll'));
+    onClick(tr.querySelector('.stoppoll'), `stop poll ${a.name}`, () => pollAttr(a.name, tr, 'stop'));
+    onClick(tr.querySelector('.sub'), `subscribe ${a.name}`, () => subAttr(a.name, tr));
+    onClick(tr.querySelector('.unsub'), `unsubscribe ${a.name}`, () => unsubAttr(a.name, tr));
+
+    tbody.appendChild(tr);
+  }
+}
+
+function shortValue(v) {
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return s.length > 60 ? s.slice(0, 57) + '...' : s;
+}
+
+function flashCell(td, text) {
+  td.textContent = text;
+  td.classList.remove('flash'); void td.offsetWidth; td.classList.add('flash');
+}
+
+async function readAttr(name, tr) {
+  const a = await api(`/api/device/${enc(currentDevice)}/attribute/${enc(name)}/read`);
+  flashCell(tr.querySelector('.val'), shortValue(a.value));
+}
+
+async function writeAttr(name, tr) {
+  const raw = tr.querySelector('.write-input').value;
+  await api(`/api/device/${enc(currentDevice)}/attribute/${enc(name)}/write`, 'POST', {value: parseInputValue(raw)});
+  notify(`wrote ${currentDevice}/${name} = ${raw}`);
+  await readAttr(name, tr);
+}
+
+async function pollAttr(name, tr, action, quiet=false) {
+  const period = Number(tr.querySelector('.period').value) || 1000;
+  const path = `/api/device/${enc(currentDevice)}/attribute/${enc(name)}/${action === 'poll' ? 'poll' : 'stop_poll'}`;
+  await api(path, 'POST', action === 'poll' ? {period_ms: period} : undefined);
+  if (!quiet) notify(`${action === 'poll' ? 'polling' : 'stopped polling'} ${currentDevice}/${name}`);
+}
+
+// Fan out poll/stop-poll across every attribute row with one shared period,
+// instead of clicking Poll on each row individually.
+async function pollAllAttrs(action) {
+  const period = Number($('#poll-all-period').value) || 1000;
+  const rows = $$('#attr-table tbody tr');
+  const results = await Promise.allSettled(rows.map(tr => {
+    tr.querySelector('.period').value = period;
+    return pollAttr(tr.dataset.attr, tr, action, true);
+  }));
+  const failed = results.filter(r => r.status === 'rejected').length;
+  const verb = action === 'poll' ? `polling @ ${period}ms` : 'stopped polling';
+  notify(
+    `${verb} on ${rows.length - failed}/${rows.length} attribute(s) of ${currentDevice}` +
+      (failed ? ` (${failed} failed)` : ''),
+    failed > 0,
+  );
+}
+onClick($('#pollAllBtn'), 'poll all', () => pollAllAttrs('poll'));
+onClick($('#stopPollAllBtn'), 'stop poll all', () => pollAllAttrs('stop'));
+
+// The Sub/Unsub buttons per row are set from the SERVER's own subscription
+// list (`/api/device/{name}/subscriptions`), not from client-side memory —
+// switching devices and back, or a page reload, now shows correct button
+// state instead of silently leaking an orphaned background subscription
+// the UI had lost track of (the reported "unsub doesn't work" bug).
+async function syncSubscriptions() {
+  subsByAttr = {};
+  let subs;
+  try {
+    subs = await api(`/api/device/${enc(currentDevice)}/subscriptions`);
+  } catch (e) {
+    return;
+  }
+  for (const s of subs) {
+    subsByAttr[s.attr] = s.sub_id;
+    const tr = $(`#attr-table tr[data-attr="${CSS.escape(s.attr)}"]`);
+    if (tr) {
+      tr.querySelector('.sub').disabled = true;
+      tr.querySelector('.unsub').disabled = false;
+      tr.querySelector('.evtype').value = s.event_type;
+    }
+  }
+}
+
+async function subAttr(name, tr) {
+  const eventType = tr.querySelector('.evtype').value;
+  const r = await api(`/api/device/${enc(currentDevice)}/subscribe`, 'POST', {attr: name, event_type: eventType});
+  subsByAttr[name] = r.sub_id;
+  tr.querySelector('.sub').disabled = true;
+  tr.querySelector('.unsub').disabled = false;
+  notify(`subscribed ${currentDevice}/${name} (${eventType}), sub_id=${r.sub_id}`);
+}
+
+async function unsubAttr(name, tr) {
+  const id = subsByAttr[name];
+  if (id === undefined) {
+    notify(`no tracked subscription for ${name} (already stopped?)`, true);
+    return;
+  }
+  await api(`/api/subscribe/${id}/stop`, 'POST');
+  delete subsByAttr[name];
+  tr.querySelector('.sub').disabled = false;
+  tr.querySelector('.unsub').disabled = true;
+  notify(`unsubscribed ${currentDevice}/${name}`);
+}
+
+onClick($('#sinkStartBtn'), 'sink start', async () => {
+  const r = await api(`/api/device/${enc(currentDevice)}/sink/start`, 'POST', {
+    event_type: $('#sink-event-type').value,
+    attrs: [],
+    max_rows: Number($('#sink-max-rows').value) || 200,
+    max_age_ms: Number($('#sink-max-age-ms').value) || 500,
+  });
+  notify(`sink started on ${currentDevice}: ${r.subscribed.length} attr(s) subscribed, ${r.failed.length} failed`, r.failed.length > 0);
+});
+onClick($('#sinkStopBtn'), 'sink stop', async () => {
+  const r = await api(`/api/device/${enc(currentDevice)}/sink/stop`, 'POST');
+  notify(`sink stop on ${currentDevice}: ${r.stopped}`);
+});
+
+// ---- commands ------------------------------------------------------------
+
+function renderCommands(cmds) {
+  const tbody = $('#cmd-table tbody');
+  tbody.innerHTML = '';
+  for (const c of cmds) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${c.cmd_name}</td>
+      <td>${c.in_type_name}</td>
+      <td>${c.out_type_name}</td>
+      <td>${c.in_type === 0 ? '<span class="muted">(void)</span>' : '<input class="cmd-arg" size="14" placeholder="argin">'}</td>
+      <td><button class="run">Run</button></td>
+      <td class="cmd-result"></td>
+    `;
+    const runBtn = tr.querySelector('.run');
+    onClick(runBtn, `${c.cmd_name}()`, async () => {
+      const argInput = tr.querySelector('.cmd-arg');
+      const value = argInput ? parseInputValue(argInput.value) : null;
+      const resultCell = tr.querySelector('.cmd-result');
+      try {
+        const r = await api(`/api/device/${enc(currentDevice)}/command/${enc(c.cmd_name)}`, 'POST', {in_type: c.in_type, value});
+        resultCell.textContent = shortValue(r.result);
+        notify(`${currentDevice}.${c.cmd_name}() -> ${shortValue(r.result)}`);
+      } catch (e) {
+        resultCell.textContent = 'error';
+        throw e;
+      }
+    });
+    tbody.appendChild(tr);
+  }
+}
+
+// ---- device / attribute properties --------------------------------------
+
+onClick($('#propGetBtn'), 'get property', async () => {
+  const name = $('#prop-name').value.trim();
+  if (!name) return;
+  const r = await api(`/api/device/${enc(currentDevice)}/property/${enc(name)}`);
+  $('#prop-result').textContent = JSON.stringify(r.values);
+});
+onClick($('#propPutBtn'), 'put property', async () => {
+  const name = $('#prop-name').value.trim();
+  const values = $('#prop-values').value.split(',').map(s => s.trim()).filter(s => s.length);
+  if (!name) return;
+  await api(`/api/device/${enc(currentDevice)}/property/${enc(name)}`, 'PUT', {values});
+  notify(`set property ${currentDevice}.${name} = ${JSON.stringify(values)}`);
+});
+onClick($('#propDelBtn'), 'delete property', async () => {
+  const name = $('#prop-name').value.trim();
+  if (!name) return;
+  await api(`/api/device/${enc(currentDevice)}/property/${enc(name)}`, 'DELETE');
+  notify(`deleted property ${currentDevice}.${name}`);
+});
+
+onClick($('#apropGetBtn'), 'get attribute property', async () => {
+  const attr = $('#aprop-attr').value.trim(), name = $('#aprop-name').value.trim();
+  if (!attr || !name) return;
+  const r = await api(`/api/device/${enc(currentDevice)}/attribute/${enc(attr)}/property/${enc(name)}`);
+  $('#aprop-result').textContent = JSON.stringify(r.values);
+});
+onClick($('#apropPutBtn'), 'put attribute property', async () => {
+  const attr = $('#aprop-attr').value.trim(), name = $('#aprop-name').value.trim();
+  const values = $('#aprop-values').value.split(',').map(s => s.trim()).filter(s => s.length);
+  if (!attr || !name) return;
+  await api(`/api/device/${enc(currentDevice)}/attribute/${enc(attr)}/property/${enc(name)}`, 'PUT', {values});
+  notify(`set attribute property ${currentDevice}/${attr}.${name} = ${JSON.stringify(values)}`);
+});
+onClick($('#apropDelBtn'), 'delete attribute property', async () => {
+  const attr = $('#aprop-attr').value.trim(), name = $('#aprop-name').value.trim();
+  if (!attr || !name) return;
+  await api(`/api/device/${enc(currentDevice)}/attribute/${enc(attr)}/property/${enc(name)}`, 'DELETE');
+  notify(`deleted attribute property ${currentDevice}/${attr}.${name}`);
+});
+
+// ---- group fan-out --------------------------------------------------------
+
+// `add_failed` lists devices the pattern matched in the Database but that
+// couldn't be added to the group at all (e.g. registered but not currently
+// exported) — they never become a member, so they can't show up in
+// `results`/`matched` either. Surfaced separately rather than silently
+// dropped, or aborting the whole fan-out over one offline device.
+function addFailedSuffix(add_failed) {
+  return add_failed && add_failed.length
+    ? `, ${add_failed.length} not added (${add_failed.map(f => f.device).join(', ')})`
+    : '';
+}
+
+onClick($('#grpPingBtn'), 'group ping', async () => {
+  const pattern = $('#grp-pattern').value.trim();
+  const r = await api('/api/group/ping', 'POST', {pattern});
+  $('#grp-result').textContent = JSON.stringify(r, null, 2);
+  notify(
+    `group ping ${pattern}: ${r.matched.length} device(s), all_alive=${r.all_alive}${addFailedSuffix(r.add_failed)}`,
+    r.add_failed.length > 0,
+  );
+});
+onClick($('#grpReadBtn'), 'group read', async () => {
+  const pattern = $('#grp-pattern').value.trim(), attr = $('#grp-attr').value.trim();
+  const r = await api('/api/group/read_attribute', 'POST', {pattern, attr});
+  $('#grp-result').textContent = JSON.stringify(r, null, 2);
+  notify(
+    `group read ${pattern}/${attr}: ${r.results.length} reply(ies)${addFailedSuffix(r.add_failed)}`,
+    r.add_failed.length > 0,
+  );
+});
+onClick($('#grpCmdBtn'), 'group command', async () => {
+  const pattern = $('#grp-pattern').value.trim();
+  const command = $('#grp-cmd').value.trim();
+  const in_type = Number($('#grp-cmd-intype').value) || 0;
+  const value = parseInputValue($('#grp-cmd-value').value);
+  const r = await api('/api/group/command', 'POST', {pattern, command, in_type, value});
+  $('#grp-result').textContent = JSON.stringify(r, null, 2);
+  notify(
+    `group command ${pattern}.${command}(): ${r.results.length} reply(ies)${addFailedSuffix(r.add_failed)}`,
+    r.add_failed.length > 0,
+  );
+});
+
+// ---- live SSE feed ---------------------------------------------------------
+
+function connectEvents() {
+  const es = new EventSource('/api/events');
+  es.onmessage = (msg) => {
+    let ev;
+    try { ev = JSON.parse(msg.data); } catch (e) { return; }
+    switch (ev.kind) {
+      case 'subscribed':
+        logLine(`[sub ${ev.sub_id}] subscribed ${ev.device}/${ev.attr} (${ev.event_type})`);
+        break;
+      case 'sub_error':
+        logLine(`[sub ${ev.sub_id}] ${ev.device}/${ev.attr}: ${ev.error}`, true);
+        break;
+      case 'sink_batch':
+        // One line per `EventSink::next_batch` sweep — the row/age caps in
+        // action, not just the individual events a sweep collected.
+        logLine(
+          `[sink sweep] ${ev.device}: ${ev.count} event(s) in ${ev.elapsed_ms}ms` +
+            (ev.missed > 0 ? ` (${ev.missed} dropped, buffer full)` : ''),
+          ev.missed > 0,
+        );
+        break;
+      case 'event': {
+        const v = ev.value;
+        let text;
+        if (v.kind === 'attribute') text = shortValue(v.attribute.value);
+        else if (v.kind === 'errors') text = 'ERROR ' + v.errors.map(e => e.reason).join(',');
+        else text = v.kind;
+        logLine(`[${ev.via}${ev.sub_id ? ' ' + ev.sub_id : ''}] ${ev.device}/${ev.attr_name}: ${text}`, v.kind === 'errors');
+        if (ev.device === currentDevice) {
+          const tr = $(`#attr-table tr[data-attr="${CSS.escape(ev.attr_name)}"]`);
+          if (tr) flashCell(tr.querySelector('.val'), text);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  };
+  es.onerror = () => { /* browser auto-reconnects EventSource */ };
+}
+
+loadTree();
+connectEvents();
+</script>
+</body>
+</html>

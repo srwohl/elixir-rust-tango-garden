@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use futures_core::Stream;
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use tango_types::canonical::{self, Attribute, AttributeConfig};
 use tango_types::generated::{
@@ -246,6 +247,57 @@ impl EventStream {
                 | Err(broadcast::error::TryRecvError::Closed) => break,
             }
         }
+        Drained {
+            events,
+            missed: std::mem::take(&mut self.missed),
+        }
+    }
+
+    /// A third mode alongside "callback" ([`Self::next`]) and "pull"
+    /// ([`Self::drain`]): block for the first event, then keep collecting
+    /// until either `max_rows` events are buffered or `max_age` has elapsed
+    /// since that first one arrived — whichever comes first. The batch a
+    /// bulk-write/ingest consumer actually wants: bounded latency *and*
+    /// bounded size, instead of a caller reinventing this over `next`/`drain`
+    /// with its own timer (`max_rows: 0` returns an empty batch immediately,
+    /// without waiting). Blocks indefinitely if the stream is entirely idle —
+    /// wrap the call in `tokio::time::timeout` for a caller that wants to
+    /// give up on that too.
+    pub async fn next_batch(&mut self, max_rows: usize, max_age: Duration) -> Drained {
+        let mut events = Vec::new();
+        if max_rows == 0 {
+            return Drained { events, missed: 0 };
+        }
+
+        loop {
+            match self.rx.recv().await {
+                Ok(payload) => {
+                    self.last_event_date = Some(SystemTime::now());
+                    events.push(self.stamp(&payload));
+                    break;
+                }
+                Err(broadcast::error::RecvError::Lagged(n)) => self.missed += n,
+                Err(broadcast::error::RecvError::Closed) => {
+                    return Drained {
+                        events,
+                        missed: std::mem::take(&mut self.missed),
+                    };
+                }
+            }
+        }
+
+        let deadline = Instant::now() + max_age;
+        while events.len() < max_rows {
+            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+                Ok(Ok(payload)) => {
+                    self.last_event_date = Some(SystemTime::now());
+                    events.push(self.stamp(&payload));
+                }
+                Ok(Err(broadcast::error::RecvError::Lagged(n))) => self.missed += n,
+                Ok(Err(broadcast::error::RecvError::Closed)) | Err(_) => break,
+            }
+        }
+
         Drained {
             events,
             missed: std::mem::take(&mut self.missed),
@@ -653,6 +705,41 @@ impl EventSink {
         while let Ok(raw) = self.rx.try_recv() {
             events.push(event_from_sink(raw));
         }
+        Drained {
+            events,
+            missed: self.missed.swap(0, Ordering::Relaxed),
+        }
+    }
+
+    /// The merged-sink counterpart of [`EventStream::next_batch`]: block for
+    /// the first event from *any* subscription feeding this sink, then keep
+    /// collecting — across however many devices/attributes were merged in —
+    /// until `max_rows` is reached or `max_age` has elapsed since that first
+    /// arrival. This is the shape a bounded, bulk-write ingest consumer
+    /// wants: one shared queue across everything it collects, handed back in
+    /// caller-sized, caller-paced batches instead of a fixed poll tick.
+    pub async fn next_batch(&mut self, max_rows: usize, max_age: Duration) -> Drained {
+        let mut events = Vec::new();
+        if max_rows == 0 {
+            return Drained { events, missed: 0 };
+        }
+
+        let Some(first) = self.rx.recv().await else {
+            return Drained {
+                events,
+                missed: self.missed.swap(0, Ordering::Relaxed),
+            };
+        };
+        events.push(event_from_sink(first));
+
+        let deadline = Instant::now() + max_age;
+        while events.len() < max_rows {
+            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+                Ok(Some(raw)) => events.push(event_from_sink(raw)),
+                Ok(None) | Err(_) => break,
+            }
+        }
+
         Drained {
             events,
             missed: self.missed.swap(0, Ordering::Relaxed),

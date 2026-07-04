@@ -232,17 +232,31 @@ impl Group {
     /// every other constructor in this crate works (docs/17 decision 3). So
     /// a name that fails to resolve fails `add` itself, rather than being
     /// silently deferred to surface as a surprise on the first real call.
-    pub async fn add(&mut self, pattern: &str) -> Result<(), GroupError> {
+    ///
+    /// That eager-fail is what a caller naming one exact device wants: a
+    /// typo or an offline device is clearly wrong input. A `*`-wildcard is
+    /// different — it can match dozens of devices via [`Database::find_devices`],
+    /// and the whole point of a `Group` is tolerating some of them being
+    /// unreachable (see [`GroupReply`]: "a failed device never shrinks the
+    /// batch"). So a wildcard match that fails to connect is skipped rather
+    /// than aborting the whole `add`, and returned here instead — this is
+    /// the one place that failure can still surface, since a skipped device
+    /// never becomes a member and so never appears in a later `GroupReply`.
+    pub async fn add(&mut self, pattern: &str) -> Result<Vec<(String, GroupError)>, GroupError> {
         if pattern.contains('*') {
             let (host, port) = tango_host::tango_host()?;
             let db = Database::from_corbaloc(&host, port)?;
             let names = db.find_devices(pattern).await?;
+            let mut skipped = Vec::new();
             for name in names {
-                self.add_one(&name).await?;
+                if let Err(e) = self.add_one(&name).await {
+                    skipped.push((name, e));
+                }
             }
-            Ok(())
+            Ok(skipped)
         } else {
-            self.add_one(pattern).await
+            self.add_one(pattern).await?;
+            Ok(Vec::new())
         }
     }
 
