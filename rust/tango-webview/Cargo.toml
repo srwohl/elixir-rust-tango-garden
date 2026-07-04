@@ -8,6 +8,7 @@ description = "Live-view/edit/control demo webapp exercising the full tango-clie
 
 [dependencies]
 tango-client = { path = "../tango-client" }
+tango-pump = { path = "../tango-pump" }
 tango-types = { path = "../tango-types" }
 tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }

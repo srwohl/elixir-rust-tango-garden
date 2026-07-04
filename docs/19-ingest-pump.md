@@ -172,15 +172,44 @@ unaffected (its recv future is driven by real wakers):
    would need either a keep-pumping send loop or the libzmq-backed swap
    docs/18's risk note already reserves.
 
+## Runtime add/remove + tango-webview as the pump's first consumer (built)
+
+The subscription set is not fixed at `start()`: `Pump::add(AttrSpec) ->
+EntryId` / `Pump::remove(EntryId)` / `Pump::subscriptions()` (spec + a
+live-vs-pending flag per entry) go through the manager's existing command
+channel. An added spec is treated exactly like a builder-time one — first
+connect attempted immediately, then retry/rebuild/keep-alive forever — and
+`EntryId` is the stable public identity across however many times the wire
+subscription is rebuilt (the `subscribe_event_stateless` id design,
+manager-allocated). `add` never fails on an unreachable attribute; "not
+connected yet" is a status, not an error. This is also the archiver's
+config-reload story — something `PullIngestor` cannot do without a restart.
+
+`tango-webview` now runs on the pump (its hand-rolled `EventHub`
+subscription lifecycle is gone): every Sub button and every device-wide
+"sink" panel is a `pump.add`, every Unsub a `pump.remove`; the SSE feed is
+a bridge task over `live_feed()`; a `pump_metrics` SSE message every 2s
+renders the pipeline's health strip in the browser (the webview twin of
+the C++ terminal dashboard); `GET /api/pump/metrics` and
+`GET /api/pump/last_values` expose the snapshot and the query leg over
+HTTP. Pipeline shape is boot-time configuration via env
+(`TANGO_WEBVIEW_BATCH_ROWS`/`_BATCH_AGE_MS`/`_SINK_CAPACITY`/
+`_SUBSCRIBE_CONCURRENCY`/`_KEEPALIVE_S`/`_RETRY_S`) — the old per-request
+sink `max_rows`/`max_age_ms` knobs are gone, the pump batches globally.
+Live-verified: one click's worth of API calls subscribed all 71 TangoTest
+attributes through the pump (462 events / 56 batches in ~3s, zero drops),
+and teardown returned `active_subscriptions` to 0.
+
+The webview keeps long-lived browser subscriptions alive past the server's
+~600s expiry for free now — the exact silent-death bug the pre-pump
+`EventHub` had.
+
 ## Not built yet / next steps
 
-- **tango-webview as the pump's first consumer** — its `EventHub` predates
-  the pump and serializes JSON per event per SSE send; rebasing it on
-  `live_feed()`/`conflated_feed()`/`LastValues` would demo the pattern
-  end-to-end in a browser (conflation drops SSE traffic to frame rate).
 - **GraphQL demo leg** — `async-graphql` subscriptions over
-  `conflated_feed()`, queries over `LastValues`. The legs exist; the demo
-  doesn't.
+  `conflated_feed()`, queries over `LastValues`. The legs exist (the
+  webview's `/api/pump/last_values` is the query-resolver shape already);
+  the GraphQL demo doesn't.
 - **Real DB output** — a `BatchOutput` for Timescale/Postgres (the
   hdbpp-ts-ingest writer's Rust twin). The trait is one `flush` method.
 - **Per-attribute drop attribution** — `missed` is one counter per sink;

@@ -149,10 +149,8 @@
         <select id="sink-event-type">
           <option>Periodic</option><option>Change</option><option>Archive</option><option>UserEvent</option>
         </select>
-        <input id="sink-max-rows" type="number" value="200" class="period" title="max rows per sweep (EventSink::next_batch)">
-        <input id="sink-max-age-ms" type="number" value="500" class="period" title="max age per sweep, ms (EventSink::next_batch)">
-        <button id="sinkStartBtn">Subscribe all attrs &rarr; one EventSink (next_batch sweep)</button>
-        <button id="sinkStopBtn">Stop sink</button>
+        <button id="sinkStartBtn">Subscribe all attrs &rarr; the pump</button>
+        <button id="sinkStopBtn">Stop sink group</button>
       </div>
 
       <h3>Commands</h3>
@@ -203,8 +201,11 @@
 
   <aside id="log-col">
     <div class="row-gap" style="justify-content: space-between;">
-      <h3 style="margin:0">Live events (SSE)</h3>
+      <h3 style="margin:0">Live events (SSE, via tango-pump)</h3>
       <button id="clearLogBtn">Clear</button>
+    </div>
+    <div id="pump-metrics" style="font-family: monospace; font-size: 11px; opacity: 0.8; margin: 4px 0;">
+      pump: waiting for metrics&hellip;
     </div>
     <div id="log"></div>
   </aside>
@@ -606,10 +607,8 @@ onClick($('#sinkStartBtn'), 'sink start', async () => {
   const r = await api(`/api/device/${enc(currentDevice)}/sink/start`, 'POST', {
     event_type: $('#sink-event-type').value,
     attrs: [],
-    max_rows: Number($('#sink-max-rows').value) || 200,
-    max_age_ms: Number($('#sink-max-age-ms').value) || 500,
   });
-  notify(`sink started on ${currentDevice}: ${r.subscribed.length} attr(s) subscribed, ${r.failed.length} failed`, r.failed.length > 0);
+  notify(`sink group started on ${currentDevice}: ${r.subscribed.length} attr(s) added to the pump`);
 });
 onClick($('#sinkStopBtn'), 'sink stop', async () => {
   const r = await api(`/api/device/${enc(currentDevice)}/sink/stop`, 'POST');
@@ -749,15 +748,21 @@ function connectEvents() {
       case 'sub_error':
         logLine(`[sub ${ev.sub_id}] ${ev.device}/${ev.attr}: ${ev.error}`, true);
         break;
-      case 'sink_batch':
-        // One line per `EventSink::next_batch` sweep — the row/age caps in
-        // action, not just the individual events a sweep collected.
-        logLine(
-          `[sink sweep] ${ev.device}: ${ev.count} event(s) in ${ev.elapsed_ms}ms` +
-            (ev.missed > 0 ? ` (${ev.missed} dropped, buffer full)` : ''),
-          ev.missed > 0,
-        );
+      case 'pump_metrics': {
+        // The pump's own health strip, refreshed in place (not appended to
+        // the log) — the webview twin of the C++ ingestor's dashboard.
+        const bad = ev.sink_missed > 0 || ev.heartbeat_losses > 0;
+        const el = $('#pump-metrics');
+        el.textContent =
+          `pump: ${ev.events} ev in ${ev.batches} batches (max ${ev.batch_rows_max}/batch) | ` +
+          `subs ${ev.active_subscriptions} live` +
+          (ev.subscribe_failures > 0 ? `, ${ev.subscribe_failures} retries` : '') +
+          (ev.sink_missed > 0 ? ` | DROPPED ${ev.sink_missed}` : '') +
+          (ev.heartbeat_losses > 0 ? ` | hb-losses ${ev.heartbeat_losses}` : '') +
+          (ev.keepalive_rebuilds > 0 ? ` | rebuilds ${ev.keepalive_rebuilds}` : '');
+        el.style.color = bad ? '#c62828' : '';
         break;
+      }
       case 'event': {
         const v = ev.value;
         let text;

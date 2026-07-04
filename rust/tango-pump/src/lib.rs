@@ -76,6 +76,7 @@ use tokio::task::JoinHandle;
 use tango_client::{Event, EventSink, EventType};
 
 pub use cache::LastValues;
+pub use manager::{EntryId, SubscriptionInfo};
 pub use metrics::{OutputSnapshot, PumpSnapshot};
 pub use output::{Batch, BatchOutput, BoxError};
 
@@ -272,6 +273,9 @@ impl PumpBuilder {
         let metrics = Arc::new(PumpMetrics::default());
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (mgr_tx, mgr_rx) = mpsc::channel(1024);
+        // The handle keeps its own sender for the runtime add/remove/list
+        // API; the pump task's clone is for heartbeat-loss reports.
+        let mgr_tx2 = mgr_tx.clone();
 
         let mut output_channels = Vec::with_capacity(self.outputs.len());
         let mut output_metrics = Vec::with_capacity(self.outputs.len());
@@ -324,6 +328,7 @@ impl PumpBuilder {
             cache,
             metrics,
             output_metrics,
+            mgr: mgr_tx2,
             shutdown: shutdown_tx,
             manager,
             pump,
@@ -331,6 +336,19 @@ impl PumpBuilder {
         }
     }
 }
+
+/// The pipeline handle was dropped or shut down — its manager task is gone,
+/// so no runtime subscription change can be applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PumpClosed;
+
+impl std::fmt::Display for PumpClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the pump's manager task has ended")
+    }
+}
+
+impl std::error::Error for PumpClosed {}
 
 /// A running pipeline. Dropping it without [`Self::shutdown`] also stops
 /// everything (the tasks watch for the shutdown channel closing), but skips
@@ -342,6 +360,7 @@ pub struct Pump {
     cache: Option<LastValues>,
     metrics: Arc<PumpMetrics>,
     output_metrics: Vec<Arc<OutputMetrics>>,
+    mgr: mpsc::Sender<manager::ManagerMsg>,
     shutdown: watch::Sender<bool>,
     manager: JoinHandle<()>,
     pump: JoinHandle<()>,
@@ -349,6 +368,47 @@ pub struct Pump {
 }
 
 impl Pump {
+    /// Add one subscription at runtime — the manager registers it, attempts
+    /// its first connect immediately, and from then on treats it exactly
+    /// like a builder-time spec (retry forever, rebuild on heartbeat loss,
+    /// keep-alive). Returns the stable [`EntryId`] to later
+    /// [`Self::remove`] it with; whether it is actually connected yet shows
+    /// in [`Self::subscriptions`] (an unreachable attribute is accepted and
+    /// retried, never an error here — `subscribe_event_stateless`
+    /// semantics).
+    pub async fn add(&self, spec: AttrSpec) -> Result<EntryId, PumpClosed> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.mgr
+            .send(manager::ManagerMsg::Add { spec, reply })
+            .await
+            .map_err(|_| PumpClosed)?;
+        rx.await.map_err(|_| PumpClosed)
+    }
+
+    /// Remove a subscription added at build time or via [`Self::add`]:
+    /// unsubscribes its wire subscription (if currently live) and stops
+    /// retrying it. `false` if the id was already gone.
+    pub async fn remove(&self, id: EntryId) -> Result<bool, PumpClosed> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.mgr
+            .send(manager::ManagerMsg::Remove { id, reply })
+            .await
+            .map_err(|_| PumpClosed)?;
+        rx.await.map_err(|_| PumpClosed)
+    }
+
+    /// Every subscription the pipeline currently maintains, with its live/
+    /// pending status — the source of truth an interactive consumer re-syncs
+    /// its UI from (ordered by [`EntryId`], i.e. insertion order).
+    pub async fn subscriptions(&self) -> Result<Vec<SubscriptionInfo>, PumpClosed> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.mgr
+            .send(manager::ManagerMsg::List { reply })
+            .await
+            .map_err(|_| PumpClosed)?;
+        rx.await.map_err(|_| PumpClosed)
+    }
+
     /// Every event, in arrival order — `None` unless the builder attached
     /// [`PumpBuilder::live_tap`]. Each call gets an independent receiver;
     /// a receiver that falls behind skips (broadcast lag), it never stalls

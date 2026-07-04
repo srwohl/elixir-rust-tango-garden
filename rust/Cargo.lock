@@ -823,6 +823,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tango-client",
+ "tango-pump",
  "tango-types",
  "tango-zmq-events",
  "tokio",

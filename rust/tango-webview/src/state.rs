@@ -77,20 +77,58 @@ pub struct AppState {
     pub db: Database,
     pub devices: RwLock<HashMap<String, DeviceEntry>>,
     pub failures: RwLock<Vec<DeviceFailure>>,
+    pub pump: Arc<tango_pump::Pump>,
     pub events: EventHub,
+}
+
+/// Read one pump knob from `TANGO_WEBVIEW_<NAME>`, falling back to the
+/// documented default — the pipeline's shape is deploy-time configuration,
+/// not per-request parameters (the pump batches globally; docs/19).
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 impl AppState {
     pub async fn new() -> Arc<Self> {
         let (host, port) = tango_host();
         let db = Database::from_corbaloc(&host, port).expect("build Database proxy");
+
+        // One pump for the whole app (docs/19): starts with zero
+        // subscriptions — every one is added/removed at runtime by the
+        // browser through `EventHub`.
+        let pump = Arc::new(
+            tango_pump::PumpBuilder::new()
+                .batch(
+                    env_u64("TANGO_WEBVIEW_BATCH_ROWS", 256) as usize,
+                    std::time::Duration::from_millis(env_u64("TANGO_WEBVIEW_BATCH_AGE_MS", 250)),
+                )
+                .sink_capacity(env_u64("TANGO_WEBVIEW_SINK_CAPACITY", 65_536) as usize)
+                .subscribe_concurrency(env_u64("TANGO_WEBVIEW_SUBSCRIBE_CONCURRENCY", 8) as usize)
+                .keepalive_interval(std::time::Duration::from_secs(env_u64(
+                    "TANGO_WEBVIEW_KEEPALIVE_S",
+                    200,
+                )))
+                .retry_interval(std::time::Duration::from_secs(env_u64(
+                    "TANGO_WEBVIEW_RETRY_S",
+                    5,
+                )))
+                .live_tap(4096)
+                .conflated_tap(1024)
+                .last_values()
+                .start(),
+        );
+
         let state = Arc::new(AppState {
             host,
             port,
             db,
             devices: RwLock::new(HashMap::new()),
             failures: RwLock::new(Vec::new()),
-            events: EventHub::new(),
+            events: EventHub::new(Arc::clone(&pump)),
+            pump,
         });
         state.rescan().await;
         state

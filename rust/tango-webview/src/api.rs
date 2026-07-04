@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -109,6 +108,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/subscribe/{id}/stop", post(unsubscribe))
         .route("/api/device/{name}/sink/start", post(sink_start))
         .route("/api/device/{name}/sink/stop", post(sink_stop))
+        .route("/api/pump/metrics", get(pump_metrics))
+        .route("/api/pump/last_values", get(pump_last_values))
         .route("/api/events", get(sse))
         .route("/api/group/ping", post(group_ping))
         .route("/api/group/command", post(group_command))
@@ -451,12 +452,16 @@ async fn subscribe(
     Path(name): Path<String>,
     Json(body): Json<SubReq>,
 ) -> ApiResult {
-    let proxy = get_device(&state, &name).await?;
+    // The pump would accept any name and retry it forever; validating the
+    // device against discovery first keeps a typo a fast 400 instead of a
+    // silent pending subscription.
+    let _ = get_device(&state, &name).await?;
     let et = parse_event_type(&body.event_type)?;
     let id = state
         .events
-        .start_stream(name.clone(), proxy, body.attr, et)
-        .await;
+        .start_stream(name, body.attr, et)
+        .await
+        .map_err(ApiError)?;
     Ok(Json(json!({"sub_id": id})))
 }
 
@@ -468,7 +473,8 @@ async fn unsubscribe(State(state): State<Arc<AppState>>, Path(id): Path<u64>) ->
 /// The source of truth for "what's subscribed on this device right now" —
 /// the browser calls this whenever a device is (re-)selected so its Sub/Unsub
 /// buttons reflect real server state instead of client-side memory that can
-/// desync across a device switch or a page reload.
+/// desync across a device switch or a page reload. `live` is the pump's
+/// pending-vs-connected status per subscription.
 async fn list_subscriptions(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -476,16 +482,10 @@ async fn list_subscriptions(
     let subs = state.events.list_streams(&name).await;
     Ok(Json(json!(subs
         .iter()
-        .map(|(id, attr, event_type)| json!({"sub_id": id, "attr": attr, "event_type": event_type}))
+        .map(|(id, attr, event_type, live)| json!({
+            "sub_id": id, "attr": attr, "event_type": event_type, "live": live,
+        }))
         .collect::<Vec<_>>())))
-}
-
-fn default_sink_max_rows() -> usize {
-    200
-}
-
-fn default_sink_max_age_ms() -> u64 {
-    500
 }
 
 #[derive(Deserialize)]
@@ -493,14 +493,10 @@ struct SinkReq {
     #[serde(default)]
     attrs: Vec<String>,
     event_type: String,
-    /// Sweep-bounding knobs for `EventSink::next_batch` — exposed here
-    /// (rather than hardcoded) so the webview can be used to try different
-    /// batch shapes against real events, not just the one fixed cadence the
-    /// old timer-based drain had.
-    #[serde(default = "default_sink_max_rows")]
-    max_rows: usize,
-    #[serde(default = "default_sink_max_age_ms")]
-    max_age_ms: u64,
+    // The pre-pump per-request `max_rows`/`max_age_ms` knobs are gone: the
+    // pump batches globally, configured at boot (TANGO_WEBVIEW_BATCH_ROWS /
+    // TANGO_WEBVIEW_BATCH_AGE_MS); extra JSON fields from an old client are
+    // simply ignored by serde.
 }
 
 async fn sink_start(
@@ -517,17 +513,51 @@ async fn sink_start(
     };
     let result = state
         .events
-        .start_sink(
-            name,
-            proxy,
-            attrs,
-            et,
-            body.max_rows,
-            Duration::from_millis(body.max_age_ms),
-        )
+        .start_sink(name, attrs, et)
         .await
         .map_err(ApiError)?;
     Ok(Json(result))
+}
+
+/// The pump's own health counters — same numbers the `pump_metrics` SSE
+/// message pushes every couple of seconds, for a one-shot poll.
+async fn pump_metrics(State(state): State<Arc<AppState>>) -> ApiResult {
+    let s = state.pump.metrics();
+    Ok(Json(json!({
+        "events": s.events,
+        "error_events": s.error_events,
+        "batches": s.batches,
+        "batch_rows_max": s.batch_rows_max,
+        "sink_missed": s.sink_missed,
+        "active_subscriptions": s.active_subscriptions,
+        "subscribe_failures": s.subscribe_failures,
+        "heartbeat_losses": s.heartbeat_losses,
+        "keepalive_rebuilds": s.keepalive_rebuilds,
+        "keepalive_failures": s.keepalive_failures,
+    })))
+}
+
+/// The pump's query leg (docs/19): the last event seen for every currently
+/// subscribed attribute, straight from the `LastValues` cache — zero device
+/// traffic, the exact shape a GraphQL "current value" resolver would serve.
+async fn pump_last_values(State(state): State<Arc<AppState>>) -> ApiResult {
+    let cache = state
+        .pump
+        .last_values()
+        .expect("pump built with last_values");
+    let mut values: Vec<Value> = cache
+        .all()
+        .iter()
+        .map(|ev| crate::events::event_json(ev))
+        .collect();
+    values.sort_by_key(|v| {
+        format!(
+            "{}/{}",
+            v["device"].as_str().unwrap_or(""),
+            v["attr_name"].as_str().unwrap_or("")
+        )
+    });
+    Ok(Json(json!({"count": values.len(), "values": values})))
 }
 
 async fn sink_stop(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult {

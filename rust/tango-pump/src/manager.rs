@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::stream::{self, StreamExt};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use tango_client::{DeviceProxy, EventRendezvous, EventType, SinkHandle, SubscriptionId};
@@ -43,10 +43,46 @@ use tango_client::{DeviceProxy, EventRendezvous, EventType, SinkHandle, Subscrip
 use crate::metrics::PumpMetrics;
 use crate::AttrSpec;
 
-/// What the pump tells the manager: this subscription's heartbeat went
-/// quiet (a synthetic `API_EventTimeout` error event carried this id).
+/// A subscription's stable public identity for the pipeline's whole
+/// lifetime: minted by [`ManagerMsg::Add`] (or at build time for the
+/// builder's initial specs) and never reused, surviving however many times
+/// the underlying wire subscription is torn down and rebuilt — the same
+/// stable-outer-id design `subscribe_event_stateless` uses, without a
+/// slotmap since the manager is the only allocator.
+pub type EntryId = u64;
+
+/// One subscription's spec and current condition, as reported by
+/// [`crate::Pump::subscriptions`].
+#[derive(Debug, Clone)]
+pub struct SubscriptionInfo {
+    pub id: EntryId,
+    pub device: String,
+    pub attr: String,
+    pub event_type: EventType,
+    /// Whether a wire subscription is currently established (`false` while
+    /// pending: initial connect not yet succeeded, or rebuilding after a
+    /// heartbeat loss / keep-alive restart detection).
+    pub live: bool,
+}
+
+/// What the pump and the [`crate::Pump`] handle tell the manager. `Lost` is
+/// the pump's internal heartbeat-loss report; the rest are the public
+/// runtime add/remove/list API (subscriptions are not fixed at `start()` —
+/// an interactive consumer like `tango-webview`, or an archiver reloading
+/// its attribute list, changes the set while the pipeline runs).
 pub(crate) enum ManagerMsg {
     Lost(SubscriptionId),
+    Add {
+        spec: AttrSpec,
+        reply: oneshot::Sender<EntryId>,
+    },
+    Remove {
+        id: EntryId,
+        reply: oneshot::Sender<bool>,
+    },
+    List {
+        reply: oneshot::Sender<Vec<SubscriptionInfo>>,
+    },
 }
 
 /// How often the manager checks for pending subscriptions whose retry time
@@ -79,9 +115,13 @@ struct Entry {
 }
 
 struct State {
-    entries: Vec<Entry>,
-    /// Live subscription id → index into `entries`.
-    by_id: HashMap<SubscriptionId, usize>,
+    /// Every subscription this pipeline maintains, keyed by its stable
+    /// [`EntryId`]. A map, not a `Vec`: entries are added and removed at
+    /// runtime ([`ManagerMsg::Add`]/[`ManagerMsg::Remove`]).
+    entries: HashMap<EntryId, Entry>,
+    next_entry_id: EntryId,
+    /// Live wire-subscription id → owning entry.
+    by_id: HashMap<SubscriptionId, EntryId>,
     /// One cached proxy per device (lowercased name). Evicted whenever a
     /// subscribe attempt for that device fails: the cached proxy may be the
     /// problem (a device that restarted on a new endpoint leaves its old
@@ -90,6 +130,23 @@ struct State {
     /// `activate_subscriptions_concurrently` gets by constructing one each
     /// pass, paid only on failure here.
     proxies: HashMap<String, DeviceProxy>,
+}
+
+impl State {
+    fn add(&mut self, spec: AttrSpec) -> EntryId {
+        let id = self.next_entry_id;
+        self.next_entry_id += 1;
+        self.entries.insert(
+            id,
+            Entry {
+                spec,
+                status: Status::Pending {
+                    next_retry: Instant::now(),
+                },
+            },
+        );
+        id
+    }
 }
 
 pub(crate) async fn run_manager(
@@ -102,16 +159,14 @@ pub(crate) async fn run_manager(
 ) {
     let now = Instant::now();
     let mut state = State {
-        entries: specs
-            .into_iter()
-            .map(|spec| Entry {
-                spec,
-                status: Status::Pending { next_retry: now },
-            })
-            .collect(),
+        entries: HashMap::new(),
+        next_entry_id: 1,
         by_id: HashMap::new(),
         proxies: HashMap::new(),
     };
+    for spec in specs {
+        state.add(spec);
+    }
 
     let mut retry_tick = tokio::time::interval(RETRY_CHECK_INTERVAL);
     retry_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -128,6 +183,30 @@ pub(crate) async fn run_manager(
             _ = shutdown.changed() => return,
             Some(msg) = rx.recv() => match msg {
                 ManagerMsg::Lost(id) => handle_lost(&mut state, &sink, &metrics, id),
+                ManagerMsg::Add { spec, reply } => {
+                    let _ = reply.send(state.add(spec));
+                    // Don't leave an interactive caller waiting out the
+                    // retry tick for its very first connect attempt.
+                    subscribe_pass(&mut state, &sink, &cfg, &metrics).await;
+                }
+                ManagerMsg::Remove { id, reply } => {
+                    let _ = reply.send(handle_remove(&mut state, &sink, &metrics, id));
+                }
+                ManagerMsg::List { reply } => {
+                    let mut infos: Vec<SubscriptionInfo> = state
+                        .entries
+                        .iter()
+                        .map(|(id, e)| SubscriptionInfo {
+                            id: *id,
+                            device: e.spec.device.clone(),
+                            attr: e.spec.attr.clone(),
+                            event_type: e.spec.event_type,
+                            live: matches!(e.status, Status::Live { .. }),
+                        })
+                        .collect();
+                    infos.sort_by_key(|i| i.id);
+                    let _ = reply.send(infos);
+                }
             },
             _ = retry_tick.tick() => subscribe_pass(&mut state, &sink, &cfg, &metrics).await,
             _ = keepalive_tick.tick() => keepalive_pass(&mut state, &sink, &cfg, &metrics).await,
@@ -138,35 +217,49 @@ pub(crate) async fn run_manager(
 fn handle_lost(state: &mut State, sink: &SinkHandle, metrics: &PumpMetrics, id: SubscriptionId) {
     // An id the manager no longer tracks is a stale report (already rebuilt
     // via keep-alive, or a duplicate loss from a later batch) — ignore.
-    let Some(i) = state.by_id.remove(&id) else {
+    let Some(entry_id) = state.by_id.remove(&id) else {
         return;
     };
     sink.unsubscribe(id);
-    state.entries[i].status = Status::Pending {
-        // Retry immediately once — the heartbeat timeout already waited
-        // ~20s, the server may long since be back; failures from here pace
-        // themselves at `retry_interval`.
-        next_retry: Instant::now(),
-    };
+    if let Some(entry) = state.entries.get_mut(&entry_id) {
+        entry.status = Status::Pending {
+            // Retry immediately once — the heartbeat timeout already waited
+            // ~20s, the server may long since be back; failures from here
+            // pace themselves at `retry_interval`.
+            next_retry: Instant::now(),
+        };
+    }
     metrics.active_subscriptions.fetch_sub(1, Ordering::Relaxed);
     metrics.heartbeat_losses.fetch_add(1, Ordering::Relaxed);
 }
 
-/// One device's work order for a concurrent pass: entry indices plus
+fn handle_remove(state: &mut State, sink: &SinkHandle, metrics: &PumpMetrics, id: EntryId) -> bool {
+    let Some(entry) = state.entries.remove(&id) else {
+        return false;
+    };
+    if let Status::Live { id: sub_id, .. } = entry.status {
+        sink.unsubscribe(sub_id);
+        state.by_id.remove(&sub_id);
+        metrics.active_subscriptions.fetch_sub(1, Ordering::Relaxed);
+    }
+    true
+}
+
+/// One device's work order for a concurrent pass: entry ids plus
 /// everything the spawned future needs owned (no borrows of `State` may
 /// cross `buffer_unordered`).
 struct DeviceJob {
     dev_key: String,
     device: String,
     proxy: Option<DeviceProxy>,
-    attrs: Vec<(usize, String, EventType)>,
+    attrs: Vec<(EntryId, String, EventType)>,
 }
 
 /// Group entries selected by `filter` per device, carrying each device's
 /// cached proxy (if any) into the job.
 fn device_jobs(state: &State, filter: impl Fn(&Entry) -> bool) -> Vec<DeviceJob> {
     let mut by_dev: HashMap<String, DeviceJob> = HashMap::new();
-    for (i, entry) in state.entries.iter().enumerate() {
+    for (entry_id, entry) in &state.entries {
         if !filter(entry) {
             continue;
         }
@@ -180,7 +273,7 @@ fn device_jobs(state: &State, filter: impl Fn(&Entry) -> bool) -> Vec<DeviceJob>
                 attrs: Vec::new(),
             })
             .attrs
-            .push((i, entry.spec.attr.clone(), entry.spec.event_type));
+            .push((*entry_id, entry.spec.attr.clone(), entry.spec.event_type));
     }
     by_dev.into_values().collect()
 }
@@ -241,24 +334,34 @@ async fn subscribe_pass(
     let retry_at = Instant::now() + cfg.retry_interval;
     for (dev_key, proxy, subs) in results {
         let mut any_failed = proxy.is_none();
-        for (i, result) in subs {
+        for (entry_id, result) in subs {
+            // The entry may have been `Remove`d between pass start and here
+            // only in theory (the manager is one task, and this pass runs to
+            // completion inside one select arm) — but a subscription that
+            // succeeded for a vanished entry must still be unsubscribed, so
+            // handle it rather than assume.
+            let Some(entry) = state.entries.get_mut(&entry_id) else {
+                if let Ok(id) = result {
+                    sink.unsubscribe(id);
+                }
+                continue;
+            };
             match result {
                 Ok(id) => {
-                    state.entries[i].status = Status::Live {
+                    entry.status = Status::Live {
                         id,
                         rendezvous: None,
                     };
-                    state.by_id.insert(id, i);
+                    state.by_id.insert(id, entry_id);
                     metrics.active_subscriptions.fetch_add(1, Ordering::Relaxed);
                 }
                 Err(e) => {
                     any_failed = true;
-                    let spec = &state.entries[i].spec;
                     eprintln!(
                         "tango-pump: subscribe {}/{} failed (retry in {:?}): {e}",
-                        spec.device, spec.attr, cfg.retry_interval
+                        entry.spec.device, entry.spec.attr, cfg.retry_interval
                     );
-                    state.entries[i].status = Status::Pending {
+                    entry.status = Status::Pending {
                         next_retry: retry_at,
                     };
                     metrics.subscribe_failures.fetch_add(1, Ordering::Relaxed);
@@ -309,8 +412,11 @@ async fn keepalive_pass(
     .await;
 
     let now = Instant::now();
-    for (i, result) in results.into_iter().flatten() {
-        let Status::Live { id, rendezvous } = &mut state.entries[i].status else {
+    for (entry_id, result) in results.into_iter().flatten() {
+        let Some(entry) = state.entries.get_mut(&entry_id) else {
+            continue; // removed while this pass was in flight
+        };
+        let Status::Live { id, rendezvous } = &mut entry.status else {
             continue; // rebuilt/lost while this pass was in flight
         };
         match result {
@@ -322,7 +428,7 @@ async fn keepalive_pass(
                     let id = *id;
                     sink.unsubscribe(id);
                     state.by_id.remove(&id);
-                    state.entries[i].status = Status::Pending { next_retry: now };
+                    entry.status = Status::Pending { next_retry: now };
                     metrics.active_subscriptions.fetch_sub(1, Ordering::Relaxed);
                     metrics.keepalive_rebuilds.fetch_add(1, Ordering::Relaxed);
                 }
