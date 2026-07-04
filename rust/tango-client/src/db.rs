@@ -346,6 +346,27 @@ impl Database {
         Ok(())
     }
 
+    /// `DbGetDeviceWideList(filter) -> device names matching the pattern` —
+    /// devices *registered* in the Database whose name matches a `*`-wildcard
+    /// filter (e.g. `sys/tg_test/*`), whether currently exported/running or
+    /// not. This is the exact command cppTango's `Group::add(pattern)`
+    /// resolves through (`GroupElementFactory::resolve_device_names` →
+    /// `Database::get_device_defined` → `DbGetDeviceWideList`) — closes the
+    /// wildcard-lookup gap the docs/18 `Group` gap analysis flagged.
+    pub async fn find_devices(&self, filter: &str) -> Result<Vec<String>, DbError> {
+        let reply = self
+            .0
+            .command_inout(
+                "DbGetDeviceWideList",
+                TangoAny::DevString(filter.to_string()),
+            )
+            .await?;
+        let TangoAny::DevVarStringArray(names) = reply else {
+            return Err(DbError::UnexpectedReply(reply));
+        };
+        Ok(names)
+    }
+
     /// `DbExportDevice(name, ior, host, pid, version)` — publish a running
     /// instance's IOR so `DbImportDevice` starts answering it. A Database
     /// write; the reply carries no data.
@@ -788,6 +809,48 @@ mod tests {
 
         let operation = server.await.unwrap();
         assert_eq!(operation, "command_inout_4");
+    }
+
+    #[tokio::test]
+    async fn find_devices_sends_a_bare_filter_string_and_decodes_the_list() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let frame = read_full_message(&mut stream, &mut buf).await;
+            let req = giop::parse_request(&frame).unwrap();
+            assert_eq!(req.operation, "command_inout_4");
+
+            let mut r = req.body_reader(&frame);
+            let command = String::cdr_decode(&mut r).unwrap();
+            assert_eq!(command, "DbGetDeviceWideList");
+            let TangoAny::DevString(filter) = TangoAny::cdr_decode(&mut r).unwrap() else {
+                panic!("expected a bare DevString argin, not a DevVarStringArray");
+            };
+            assert_eq!(filter, "sys/tg_test/*");
+
+            stream
+                .write_all(&reply_with(
+                    req.request_id,
+                    TangoAny::DevVarStringArray(strs(&["sys/tg_test/1", "sys/tg_test/2"])),
+                ))
+                .await
+                .unwrap();
+        });
+
+        let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
+        let names = db
+            .find_devices("sys/tg_test/*")
+            .await
+            .expect("find_devices");
+        assert_eq!(
+            names,
+            vec!["sys/tg_test/1".to_string(), "sys/tg_test/2".to_string()]
+        );
+
+        server.await.unwrap();
     }
 
     #[tokio::test]

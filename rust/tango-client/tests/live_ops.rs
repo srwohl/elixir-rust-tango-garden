@@ -33,7 +33,7 @@
 //! primitive TypeCodes, since the target device's `DevLong`-shaped answers
 //! arrive that way).
 
-use tango_client::{Database, DeviceProxy};
+use tango_client::{Database, DeviceProxy, Group};
 use tango_types::generated::{
     AttrValUnion, DevPipeBlob, DevPipeData, DevPipeDataElt, TangoAny, TimeVal,
 };
@@ -103,10 +103,12 @@ async fn new_resolves_a_device_name_through_tango_host() {
         return;
     };
 
-    // This test is the one place in the suite that needs `TANGO_HOST` itself
-    // set (every other live test builds a `Database`/`DeviceProxy` directly
-    // from `TANGO_LIVE_HOST`, bypassing env-based discovery). No other test
-    // in this crate reads or writes `TANGO_HOST`, so this does not race.
+    // This test needs `TANGO_HOST` itself set (most live tests build a
+    // `Database`/`DeviceProxy` directly from `TANGO_LIVE_HOST`, bypassing
+    // env-based discovery). `group_fans_out_against_a_live_device` below
+    // also mutates `TANGO_HOST` — safe because both save/restore it and the
+    // suite already requires `--test-threads=1` (see the module doc), so
+    // these two never run concurrently.
     let previous = std::env::var("TANGO_HOST").ok();
     // SAFETY: restored below before this test returns.
     unsafe { std::env::set_var("TANGO_HOST", format!("{db_host}:{db_port}")) };
@@ -158,6 +160,37 @@ async fn get_device_property_round_trips_against_a_live_database() {
         .unwrap_or_else(|e| panic!("get_device_attribute_property: {e:?}"));
     assert_eq!(attr_props.device, device_name);
     eprintln!("live device_attribute_property for double_scalar: {attr_props:?}");
+}
+
+/// Live proof of `Database::find_devices` (docs/18 post-C9, the `Group`
+/// wildcard-lookup gap): a `*`-wildcard built from the real target device's
+/// own name must match it. This is the exact query cppTango's
+/// `Group::add(pattern)` resolves through (`DbGetDeviceWideList`).
+#[tokio::test]
+async fn find_devices_matches_a_live_device_by_wildcard() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!(
+            "skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (docs/18 db)"
+        );
+        return;
+    };
+
+    let db = Database::from_corbaloc(&db_host, db_port)
+        .unwrap_or_else(|e| panic!("build Database proxy: {e:?}"));
+
+    let (domain_family, _member) = device_name
+        .rsplit_once('/')
+        .unwrap_or_else(|| panic!("device name {device_name:?} has no domain/family/member shape"));
+    let filter = format!("{domain_family}/*");
+
+    let names = db
+        .find_devices(&filter)
+        .await
+        .unwrap_or_else(|e| panic!("find_devices({filter}): {e:?}"));
+    assert!(
+        names.iter().any(|n| n.eq_ignore_ascii_case(&device_name)),
+        "expected {device_name} among {names:?} for filter {filter}"
+    );
 }
 
 /// Live proof of the class-property no-dummy asymmetry (docs/18 C3 follow-up,
@@ -680,5 +713,81 @@ async fn device_property_round_trips_against_a_live_device() {
         got.get(PROP).is_none_or(Vec::is_empty),
         "a deleted device property should read back empty or absent, got {:?}",
         got.get(PROP)
+    );
+}
+
+/// Live proof of `Group` (docs/18 post-C9): both `add` forms (exact name and
+/// `*`-wildcard, the latter through the same `find_devices` `DbGetDeviceWideList`
+/// query the earlier `Group` gap-closing test proves directly) resolving a
+/// real device, then every fan-out op — `ping`, `command_inout` (the same
+/// `DevLong` echo command `ops_round_trip_against_a_live_device` uses),
+/// `read_attribute` — running against it end to end.
+#[tokio::test]
+async fn group_fans_out_against_a_live_device() {
+    let Some((db_host, db_port, device_name)) = live_env() else {
+        eprintln!("skip: TANGO_LIVE_HOST/TANGO_LIVE_DEVICE not set — no live Tango peer (Group)");
+        return;
+    };
+
+    // `Group::add` resolves through `TANGO_HOST` (docs/18 decision 3 — no
+    // Database handle is threaded through `Group`), so this test needs the
+    // env var set, same as `new_resolves_a_device_name_through_tango_host`.
+    // Safe under this crate's "one live test touches TANGO_HOST at a time"
+    // rule (module doc) as long as the suite runs with `--test-threads=1`,
+    // which live tests already require for an unrelated reason (the
+    // connection-registry collision the module doc also describes).
+    let previous = std::env::var("TANGO_HOST").ok();
+    // SAFETY: restored below before this test returns.
+    unsafe { std::env::set_var("TANGO_HOST", format!("{db_host}:{db_port}")) };
+
+    let mut exact = Group::new("exact");
+    let add_result = exact.add(&device_name).await;
+
+    let (domain_family, _member) = device_name
+        .rsplit_once('/')
+        .unwrap_or_else(|| panic!("device name {device_name:?} has no domain/family/member shape"));
+    let mut wildcard = Group::new("wildcard");
+    let wildcard_add_result = wildcard.add(&format!("{domain_family}/*")).await;
+
+    match previous {
+        Some(v) => unsafe { std::env::set_var("TANGO_HOST", v) },
+        None => unsafe { std::env::remove_var("TANGO_HOST") },
+    }
+
+    add_result.unwrap_or_else(|e| panic!("Group::add({device_name}): {e:?}"));
+    wildcard_add_result.unwrap_or_else(|e| panic!("Group::add({domain_family}/*): {e:?}"));
+
+    assert_eq!(exact.get_device_list(true), vec![device_name.clone()]);
+    assert!(
+        wildcard
+            .get_device_list(true)
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(&device_name)),
+        "{device_name} should be among the wildcard group's devices: {:?}",
+        wildcard.get_device_list(true)
+    );
+
+    assert!(
+        exact.ping(true).await,
+        "ping should succeed for a live device"
+    );
+
+    let cmd_replies = exact
+        .command_inout("DevLong", TangoAny::DevLong(4242), true)
+        .await;
+    assert_eq!(cmd_replies.len(), 1);
+    assert_eq!(cmd_replies[0].device, device_name);
+    match &cmd_replies[0].result {
+        Some(Ok(TangoAny::DevLong(4242))) => {}
+        other => panic!("expected Some(Ok(DevLong(4242))), got {other:?}"),
+    }
+
+    let attr_replies = exact.read_attribute("double_scalar", true).await;
+    assert_eq!(attr_replies.len(), 1);
+    assert_eq!(attr_replies[0].device, device_name);
+    assert!(
+        attr_replies[0].is_ok(),
+        "read_attribute(double_scalar) should succeed: {:?}",
+        attr_replies[0].result
     );
 }

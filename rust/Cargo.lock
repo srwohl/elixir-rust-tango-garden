@@ -556,6 +556,7 @@ name = "tango-client"
 version = "0.0.0"
 dependencies = [
  "futures-core",
+ "futures-util",
  "if-addrs",
  "tango-cdr",
  "tango-giop",

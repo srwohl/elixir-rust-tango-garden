@@ -58,15 +58,19 @@ tango-cdr ◄── tango-types ◄───────────────
                    └───────── ▲──────────── tango-client
 ```
 
-Later crates (not now): **`tango-zmq-events`** — the second pluggable
-transport, a sibling of tango-iiop over tango-cdr/tango-types only (the ZMQ
-event wire is CDR bodies in ZMQ frames; it does *not* use GIOP framing);
-**`tango-server`** — the runtime that implements the tango-server-api
-contract and the docs/16 §B subsystems (polling, locking, blackbox, admin
-device, event suppliers); **async IIOP driver** — a `tokio` feature of
-tango-iiop (or a sibling `tango-iiop-tokio`) driving the same sans-io core.
-`rust/tango-codec` is deleted outright (publish=false, no external consumers;
-history preserved via `git mv`).
+**`tango-zmq-events`** — BUILT (docs/18 C6/C7): the second pluggable transport,
+a sibling of tango-iiop over tango-cdr/tango-types only (the ZMQ event wire is
+CDR bodies in ZMQ frames; it does *not* use GIOP framing) — `src/wire.rs`
+sans-io + `src/consumer.rs` behind feature `tokio`, per docs/18 axis 1.
+**Async IIOP driver — BUILT** (docs/18 C0): `tango-iiop/src/tokio.rs` behind
+feature `tokio`, driving the same sans-io `ClientConnection` core (no separate
+`tango-iiop-tokio` crate was needed).
+
+Later crates (still not now): **`tango-server`** — the runtime that
+implements the tango-server-api contract and the docs/16 §B subsystems
+(polling, locking, blackbox, admin device, event suppliers). `rust/tango-codec`
+is deleted outright (publish=false, no external consumers; history preserved
+via `git mv`).
 
 ## Where docs/16 lands — crate placement of the remaining surface
 
@@ -74,25 +78,44 @@ The point of the split is that every docs/16 subsystem already has a home
 before it is built. Nothing below is wire-type work (the wire is complete);
 it is API/runtime placed onto the crate graph.
 
-### docs/16 §A — client level → `tango-client`
+### docs/16 §A — client level → `tango-client` (module map, as built through C9)
 
-The whole `DeviceProxy` function table becomes the async op matrix of
-tango-client, grouped as in docs/16: connect/info, command, attribute r/w,
-events (subscribe API here; wire in tango-zmq-events), polling control /
-locking / logging (thin wrappers — they are `command_inout` on the admin
-device), properties (delegate to the Database wrapper). Notes:
+The whole `DeviceProxy` function table became the async op matrix of
+tango-client, grouped as in docs/16. Concrete module map:
 
-- **Async calls** (`*_asynch` / `*_reply` / `CallBack`): collapse away — the
+| docs/16 §A group | Module | Status |
+|---|---|---|
+| Connect / info | `device_proxy.rs` + `ops/info.rs` | ✅ built |
+| Command | `ops/command.rs` | ✅ built |
+| Attribute r/w | `ops/attribute.rs` | ✅ built |
+| Pipe | `ops/pipe.rs` | ✅ built |
+| Events | `events.rs` (subscribe API, registry) + `tango-zmq-events` (wire, consumer actor) | ✅ built |
+| Polling ctl | `ops/polling.rs` (thin, forwards to `AdminDevice`) | ✅ built |
+| Locking | `ops/locking.rs` (thin, forwards to `AdminDevice`) | ✅ built |
+| Logging | `ops/logging.rs` (thin, forwards to `AdminDevice`) | ✅ built |
+| Properties | `ops/properties.rs` (thin, forwards to `db.rs`) | ✅ built |
+| Admin device | `admin.rs` (`AdminDevice(DeviceProxy)` newtype) | ✅ built |
+| Database (§C) | `db.rs` (`DbDatum ⇄ Any` + read/write property + import/export vocabulary) | ✅ built (read path + registration writes; not yet the full 90-command surface — see docs/16 §C) |
+| `AttributeProxy` | — | not started |
+| `Group` (fan-out) | — | not started — see docs/18 "Group — gap analysis" |
+| `ApiUtil` | `registry.rs` (`OnceLock` registry: connection handles + the one process `ConsumerHandle`) | ✅ built, deliberately minimal (decision 3: holds handles only, no ORB/engine) |
+
+Notes:
+
+- **Async calls** (`*_asynch` / `*_reply` / `CallBack`): collapsed away — the
   client is async-native, so cppTango's parallel calling convention is just
   the normal `async fn` surface. No separate API.
-- **`AttributeProxy`**, **`Group`** (fan-out), **`ApiUtil`**: later modules
-  of tango-client, layered on `DeviceProxy` — no new crates.
-- **Database client** (docs/16 §C, 90 `command_inout` commands): a
-  `tango-db` crate (or a tango-client module promoted when it grows) over
-  the same invoke path — it needs no new wire machinery, only the
-  `DbDatum` ⇄ `Any` marshalling and the command vocabulary. The read-only
-  slice mirrors what `Tango.Db` already proves from the BEAM. Aliases come
-  free with it. `DeviceProxy::new(name)` resolution (T10) uses exactly one
+- **`AttributeProxy`**, **`Group`** (fan-out): still later modules of
+  tango-client, layered on `DeviceProxy` — no new crates. `Group`'s gap
+  analysis against cppTango's `Group`/`GroupElement` is now written up
+  (docs/18, post-C9) so it is scoped before work starts.
+- **Database client** (docs/16 §C, 90 `command_inout` commands): built as a
+  `tango-client` module (`db.rs`), not yet promoted to its own `tango-db`
+  crate — it needs no new wire machinery, only the `DbDatum` ⇄ `Any`
+  marshalling and the command vocabulary. The read path plus device
+  registration/property writes are proven; the rest of the 90-command
+  surface (server/class/history queries beyond what `DeviceProxy::new`
+  needs) is still open. `DeviceProxy::new(name)` resolution uses exactly one
   of these commands (`DbImportDevice`).
 
 ### docs/16 §B — server level → `tango-server` (future) on `tango-server-api`

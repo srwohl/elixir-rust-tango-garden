@@ -65,12 +65,15 @@ behavioural policy layered on top, and is deliberately out of the wire corpus.
 None of these are wire types — they are policy cppTango implements on top, so they
 are new *runtime* work, not codegen. Named after their cppTango sources:
 
-- **Events (pub/sub).** `EventSupplier` / `NotifdEventSupplier` / ZMQ. We have the
-  event *body* types (`AttDataReady`, `EventProperties`, `DevIntrChange`) and
-  proven ZMQ-event CDR interop from the BEAM, but no event *machinery*:
-  subscription, heartbeat, the event socket lifecycle, change/periodic/archive
-  criteria. **The highest-value next subsystem** — it is how real clients consume
-  attributes.
+- **Events (pub/sub) — client side BUILT (docs/18 C6–C8).** `tango-zmq-events`
+  (sans-io wire + tokio consumer actor) and `tango-client`'s `events.rs` give a
+  live, working client: `subscribe_event`/`subscribe_event_stateless`, the
+  `EventStream`/`EventSink` pull/push surfaces, heartbeat-loss surfaced as an
+  error event, and automatic resubscribe for stateless subscriptions —
+  live-proven against TangoTest (`tests/live_events.rs`). What's still
+  missing is entirely **server-side**: `EventSupplier` / `ZmqEventSupplier` /
+  `NotifdEventSupplier` (the publisher a `tango-server` runtime would need to
+  emit events at all) — out of scope until that runtime exists.
 - **Polling & cache.** `PollThread` / `PollRing` / `PollObj`, and the `DevSource`
   `DEV`/`CACHE`/`CACHE_DEV` semantics on reads. Attribute values can be served
   from a poll buffer rather than hardware.
@@ -87,11 +90,17 @@ are new *runtime* work, not codegen. Named after their cppTango sources:
   context — note `TraceContext` is already a modelled wire type).
 - **Forwarded attributes.** `FwdAttribute` + `RootAttRegistry` — a server attribute
   that transparently proxies another device's attribute.
-- **Asynchronous calls.** The `*_asynch`/`*_reply`/`CallBack` API (client) and the
-  CORBA deferred-reply path (server) — a parallel calling convention over the same
-  wire.
+- **Asynchronous calls — client side collapses away, BUILT.** The Rust client
+  is async-native, so `*_asynch`/`*_reply`/`CallBack` is just the ordinary
+  `async fn` surface (docs/18 decision 4) — no separate API needed. The CORBA
+  deferred-reply path is a **server**-side concept only and stays open until
+  a `tango-server` runtime exists.
 - **Groups.** `Group` — one command/read/write fanned out across many devices with
-  aggregated replies. Client ergonomics on the same wire.
+  aggregated replies. Client ergonomics on the same wire. Not started; a gap
+  analysis against cppTango's `Group`/`GroupElement` (docs/18, post-C9) scopes
+  what's needed before work begins — the fan-out itself is a thin `join_all`
+  over existing `DeviceProxy` ops, but the hierarchy/pattern-matching/
+  enable-disable/partial-failure semantics are new surface.
 
 See **docs/16** for the function-level catalogue of all of these (client
 `DeviceProxy`, the admin-device command set, and the 90 Database wire commands).
@@ -185,10 +194,13 @@ Keep the Rust path tied to live evidence rather than the Elixir loopback:
    implement the versioned Rust frame parser/emitter required by those captures.
 3. **Elixir consumer canonicalization** — retire `DeviceProxy` versioning onto
    the canonical model once live behavior is mapped.
-4. **Events** — run after the synchronous DeviceProxy matrix is green; keep the
-   ZMQ + body-type groundwork, but use live subscription/event captures as the
-   oracle.
+4. **~~Events~~ — DONE (docs/18 C6–C8).** Client-side ZMQ event subscription,
+   `EventStream`/`EventSink`, heartbeat-loss, and stateless resubscribe are
+   live-proven against TangoTest. Server-side event *supply* is still open,
+   deferred to the `tango-server` runtime (item 6).
 5. **Regen-idempotence guard** — cheap; do alongside any of the above.
-6. Later: polling/cache, locking + BlackBox + identity normalization, admin device;
-   then the **bounded/embedded-C profile** (the flagship) once the unbounded IR is
-   fully exercised.
+6. Now (docs/18 post-C9): **`Group`** — the gap analysis is written up; a
+   thin fan-out layer over the existing async `DeviceProxy` op matrix.
+   Later: polling/cache, locking + BlackBox + identity normalization, admin
+   device *server*-side, event suppliers; then the **bounded/embedded-C
+   profile** (the flagship) once the unbounded IR is fully exercised.

@@ -38,21 +38,25 @@ docs/15:
 
 ## A. Client level — `DeviceProxy`
 
-| Group | Functions |
-|---|---|
-| Connect / info | `info` `state` `status` `ping` `name` `adm_name` `description` `alias` `import_info` `get_tango_lib_version` `get_idl_version` `get_server_idl_version` `set/get_timeout_millis` `set/get_source` `set/get_transparency_reconnection` |
-| Command | `command_inout` (±arg); async `command_inout_asynch` / `command_inout_reply` / callback; `command_query` `get_command_config` `command_history` |
-| Attribute r/w | `read_attribute` `write_attribute(s)` `write_read_attribute`; async `read/write_attribute(s)_asynch` + `*_reply`; `attribute_query` `get/set_attribute_config` `attribute_history` |
-| Pipe | `get/set_pipe_config` `read_pipe` `write_pipe` `write_read_pipe` |
-| Events | `subscribe_event` `unsubscribe_event`; pull queue `get_events` `event_queue_size` `is_event_queue_empty` `get_last_event_date` |
-| Polling ctl | `poll_command` `poll_attribute` `stop_poll_command` `stop_poll_attribute` `is_command_polled` `is_attribute_polled` `get_command_poll_period` `get_attribute_poll_period` `polling_status` |
-| Locking | `lock` `unlock` `is_locked` `is_locked_by_me` `locking_status` `get_locker` |
-| Logging | `add_logging_target` `get_logging_target` `get_logging_level` |
-| Properties | `get/put/delete_property` (device-level; delegates to Database) |
+| Group | Functions | tango-client module (docs/17/18, as of C9) |
+|---|---|---|
+| Connect / info | `info` `state` `status` `ping` `name` `adm_name` `description` `alias` `import_info` `get_tango_lib_version` `get_idl_version` `get_server_idl_version` `set/get_timeout_millis` `set/get_source` `set/get_transparency_reconnection` | `device_proxy.rs` + `ops/info.rs` — ✅ built |
+| Command | `command_inout` (±arg); async `command_inout_asynch` / `command_inout_reply` / callback; `command_query` `get_command_config` `command_history` | `ops/command.rs` — ✅ built (async collapses to plain `async fn`; `command_history` not yet exposed) |
+| Attribute r/w | `read_attribute` `write_attribute(s)` `write_read_attribute`; async `read/write_attribute(s)_asynch` + `*_reply`; `attribute_query` `get/set_attribute_config` `attribute_history` | `ops/attribute.rs` — ✅ built (`attribute_history` not yet exposed) |
+| Pipe | `get/set_pipe_config` `read_pipe` `write_pipe` `write_read_pipe` | `ops/pipe.rs` — ✅ built |
+| Events | `subscribe_event` `unsubscribe_event`; pull queue `get_events` `event_queue_size` `is_event_queue_empty` `get_last_event_date` | `events.rs` + `tango-zmq-events` — ✅ built (`EventStream`/`EventSink`, stateless subscribe, heartbeat-loss-as-event) |
+| Polling ctl | `poll_command` `poll_attribute` `stop_poll_command` `stop_poll_attribute` `is_command_polled` `is_attribute_polled` `get_command_poll_period` `get_attribute_poll_period` `polling_status` | `ops/polling.rs` — ✅ built (thin, forwards to `AdminDevice`) |
+| Locking | `lock` `unlock` `is_locked` `is_locked_by_me` `locking_status` `get_locker` | `ops/locking.rs` — ✅ built (thin, forwards to `AdminDevice`) |
+| Logging | `add_logging_target` `get_logging_target` `get_logging_level` | `ops/logging.rs` — ✅ built (thin, forwards to `AdminDevice`) |
+| Properties | `get/put/delete_property` (device-level; delegates to Database) | `ops/properties.rs` — ✅ built (thin, forwards to `db.rs`) |
 
-Adjacent client classes: `AttributeProxy` (single attribute), `Group` (multi-device
-fan-out), `ApiUtil` (process-wide singleton: ORB, event consumer, async engine),
-`CallBack` (async/event callback base).
+Adjacent client classes: `AttributeProxy` (single attribute) — not started;
+`Group` (multi-device fan-out) — not started, gap analysis in docs/18;
+`ApiUtil` (process-wide singleton: ORB, event consumer, async engine) — built
+as `registry.rs`, deliberately minimal (no ORB/engine, just connection +
+consumer handles, docs/18 decision 3); `CallBack` (async/event callback base)
+— deliberately not ported, collapsed into the `EventStream`/`EventSink`
+awaitable surface (docs/18 decision 4).
 
 ## B. Device-server level
 

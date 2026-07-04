@@ -20,8 +20,8 @@ use tango_types::generated::{
     AttDataReady, AttributeValue, AttributeValue_3, DevError, DevFailed, DevIntrChange,
     DevPipeData, ErrSeverity, TangoAny,
 };
-use tango_zmq_events::consumer::{ConsumerError, ConsumerHandle, HEARTBEAT_TIMEOUT_REASON};
 pub use tango_zmq_events::consumer::SubscriptionId;
+use tango_zmq_events::consumer::{ConsumerError, ConsumerHandle, HEARTBEAT_TIMEOUT_REASON};
 pub use tango_zmq_events::wire::EventKind as EventType;
 use tango_zmq_events::wire::EventPayload;
 
