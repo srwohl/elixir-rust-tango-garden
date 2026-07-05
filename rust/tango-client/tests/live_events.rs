@@ -149,7 +149,7 @@ async fn stream_path(dev: &DeviceProxy, device_name: &str) {
         other => panic!("expected an Attribute event, got {other:?}"),
     }
     assert_eq!(seen[0].device.to_lowercase(), device_name.to_lowercase());
-    assert_eq!(seen[0].attr_name, "double_scalar");
+    assert_eq!(seen[0].attr_name.as_ref(), "double_scalar");
     assert!(stream.last_event_date().is_some());
 }
 
@@ -192,8 +192,8 @@ async fn sink_path(dev: &DeviceProxy) {
             );
             match &ev.value {
                 EventValue::Attribute(attr) => {
-                    assert_eq!(attr.name, ev.attr_name);
-                    seen_attrs.insert(ev.attr_name.clone());
+                    assert_eq!(attr.name.as_str(), ev.attr_name.as_ref());
+                    seen_attrs.insert(ev.attr_name.to_string());
                 }
                 other => panic!("expected an Attribute event, got {other:?}"),
             }

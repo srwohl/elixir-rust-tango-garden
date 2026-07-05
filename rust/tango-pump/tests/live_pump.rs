@@ -197,7 +197,7 @@ async fn live_pump_end_to_end() {
         .expect("conflated feed silent while events flowed")
         .expect("conflated feed closed");
     assert!(
-        ATTRS.contains(&conflated_ev.attr_name.as_str()),
+        ATTRS.contains(&conflated_ev.attr_name.as_ref()),
         "conflated event from an unexpected attribute: {}",
         conflated_ev.attr_name
     );
@@ -208,7 +208,7 @@ async fn live_pump_end_to_end() {
         let ev = cache
             .get(&device_name, attr)
             .unwrap_or_else(|| panic!("no last value cached for {attr}"));
-        assert_eq!(ev.attr_name, attr);
+        assert_eq!(ev.attr_name.as_ref(), attr);
         assert!(
             matches!(&ev.value, EventValue::Attribute(a) if a.name == attr),
             "cached value for {attr} is not an Attribute event: {:?}",

@@ -122,8 +122,8 @@ fn lift_payload(payload: &EventPayload) -> EventValue {
 #[derive(Debug, Clone)]
 pub struct Event {
     pub id: SubscriptionId,
-    pub device: String,
-    pub attr_name: String,
+    pub device: Arc<str>,
+    pub attr_name: Arc<str>,
     pub value: EventValue,
 }
 
@@ -163,8 +163,8 @@ fn run_each(drained: Drained, mut f: impl FnMut(Event)) -> u64 {
 /// they're in.
 pub struct EventStream {
     id: SubscriptionId,
-    device: Arc<RwLock<String>>,
-    attr_name: String,
+    device: Arc<RwLock<Arc<str>>>,
+    attr_name: Arc<str>,
     rx: broadcast::Receiver<Arc<EventPayload>>,
     missed: u64,
     last_event_date: Option<SystemTime>,
@@ -205,7 +205,9 @@ impl EventStream {
 
     /// Stamp this stream's own id/device/attr_name onto a freshly decoded
     /// payload — shared by [`Self::next`] and [`Self::drain`] so the
-    /// `Event` construction is written once.
+    /// `Event` construction is written once. `device`/`attr_name` are
+    /// `Arc<str>`, so this runs once per event without allocating: both
+    /// clones are refcount bumps, not string copies.
     fn stamp(&self, payload: &EventPayload) -> Event {
         Event {
             id: self.id,
@@ -382,8 +384,8 @@ impl DeviceProxy {
 
         Ok(EventStream {
             id,
-            device: Arc::new(RwLock::new(name)),
-            attr_name: attribute.to_string(),
+            device: Arc::new(RwLock::new(Arc::from(name))),
+            attr_name: Arc::from(attribute),
             rx,
             missed: 0,
             last_event_date: None,
@@ -420,7 +422,9 @@ impl DeviceProxy {
         capacity: usize,
     ) -> EventStream {
         let id = tango_zmq_events::consumer::detached_subscription_id();
-        let device = Arc::new(RwLock::new(self.name.clone().unwrap_or_default()));
+        let device = Arc::new(RwLock::new(Arc::from(
+            self.name.clone().unwrap_or_default(),
+        )));
         let (tx, rx) = broadcast::channel(capacity.max(1));
         let live: LiveSubscription = Arc::new(StdMutex::new(None));
 
@@ -437,7 +441,7 @@ impl DeviceProxy {
         EventStream {
             id,
             device,
-            attr_name: attribute.to_string(),
+            attr_name: Arc::from(attribute),
             rx,
             missed: 0,
             last_event_date: None,
@@ -574,7 +578,7 @@ async fn run_stateless_supervisor(
     attribute: String,
     event_type: EventType,
     capacity: usize,
-    device: Arc<RwLock<String>>,
+    device: Arc<RwLock<Arc<str>>>,
     tx: broadcast::Sender<Arc<EventPayload>>,
     live: LiveSubscription,
 ) {
@@ -603,7 +607,7 @@ async fn run_stateless_supervisor(
             continue;
         };
 
-        *device.write().unwrap() = name;
+        *device.write().unwrap() = Arc::from(name);
         *live.lock().unwrap() = Some((sub_id, consumer));
 
         loop {
@@ -898,12 +902,16 @@ impl Drop for EventSink {
 }
 
 /// Shared by [`EventSink::drain`]/[`EventSink::next`]/[`Stream::poll_next`]
-/// so the `SinkEvent` → `Event` conversion is written once.
+/// so the `SinkEvent` → `Event` conversion is written once. `raw.device`/
+/// `raw.attr_name` are already `Arc<str>` (set once by `tango-client` at
+/// subscribe time — see `tango-zmq-events::consumer`'s module doc), so this
+/// is a refcount bump per field, not an allocation, on the merged-sink path
+/// every event in `tango-pump`'s ingest pipeline takes.
 fn event_from_sink(raw: tango_zmq_events::consumer::SinkEvent) -> Event {
     Event {
         id: raw.id,
-        device: raw.device.to_string(),
-        attr_name: raw.attr_name.to_string(),
+        device: raw.device,
+        attr_name: raw.attr_name,
         value: lift_payload(&raw.payload),
     }
 }

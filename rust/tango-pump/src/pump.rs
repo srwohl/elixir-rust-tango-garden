@@ -164,7 +164,7 @@ async fn dispatch(
     if let Some(conflated) = &legs.conflated {
         let mut seen: HashSet<(&str, &str)> = HashSet::new();
         for ev in batch.iter().rev() {
-            if seen.insert((ev.device.as_str(), ev.attr_name.as_str())) {
+            if seen.insert((ev.device.as_ref(), ev.attr_name.as_ref())) {
                 let _ = conflated.send(Arc::clone(ev));
             }
         }
