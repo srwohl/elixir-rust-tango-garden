@@ -165,6 +165,10 @@ pub enum WireError {
     EmptyEndianFrame,
     /// The topic's trailing segment did not match any known event kind.
     UnknownEventName(String),
+    /// The topic frame was not valid UTF-8 (every real Tango topic is plain
+    /// ASCII device/attribute names, so this only fires on a malformed
+    /// publisher).
+    InvalidTopicUtf8,
 }
 
 impl From<DecodeError> for WireError {
@@ -175,8 +179,8 @@ impl From<DecodeError> for WireError {
 
 /// A decoded heartbeat message (3 frames, no data).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Heartbeat {
-    pub topic: String,
+pub struct Heartbeat<'a> {
+    pub topic: &'a str,
     pub call_info: ZmqCallInfo,
 }
 
@@ -185,7 +189,7 @@ pub struct Heartbeat {
 /// payload, ready for [`decode_payload`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventMessage<'a> {
-    pub topic: String,
+    pub topic: &'a str,
     pub order: ByteOrder,
     pub call_info: ZmqCallInfo,
     pub body: &'a [u8],
@@ -194,7 +198,7 @@ pub struct EventMessage<'a> {
 /// Either shape a subscriber socket can receive.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Frames<'a> {
-    Heartbeat(Heartbeat),
+    Heartbeat(Heartbeat<'a>),
     Event(EventMessage<'a>),
 }
 
@@ -202,8 +206,15 @@ pub enum Frames<'a> {
 /// transport) into a [`Heartbeat`] or [`EventMessage`]. Does not decode the
 /// event body — call [`decode_payload`] with the event's kind (from
 /// [`parse_event_name`]) once the subscriber knows the device's IDL version.
+///
+/// The topic is borrowed straight out of `frames[0]`, not copied: every
+/// event on a topic re-parses the same bytes, so on the actor's per-message
+/// hot path this is the difference between a `HashMap` lookup and a
+/// `HashMap` lookup plus a fresh heap allocation. Requires the topic frame to
+/// be valid UTF-8 (true of every real Tango topic — device/attribute names
+/// are ASCII).
 pub fn parse_frames<'a>(frames: &[&'a [u8]]) -> Result<Frames<'a>, WireError> {
-    let topic = String::from_utf8_lossy(frames[0]).into_owned();
+    let topic = std::str::from_utf8(frames[0]).map_err(|_| WireError::InvalidTopicUtf8)?;
     let endian_byte = *frames
         .get(1)
         .and_then(|f| f.first())

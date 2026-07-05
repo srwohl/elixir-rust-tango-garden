@@ -644,14 +644,26 @@ async fn handle_unsubscribe(
     }
 }
 
+/// Every multipart message this actor ever receives is a heartbeat (3
+/// frames) or an event (4 frames) — see `wire.rs`'s module doc — so 4 stack
+/// slots always suffice; no case needs a heap-allocated `Vec` per message.
+const MAX_FRAMES: usize = 4;
+
 /// A `ZmqMessage`'s parts as plain byte-slice frames, ready for
 /// [`wire::parse_frames`] — shared by [`handle_event_message`] and
 /// [`handle_heartbeat_message`], the only two callers that ever need to
-/// look inside a raw multipart message.
-fn zmq_frames(msg: &ZmqMessage) -> Vec<&[u8]> {
-    (0..msg.len())
-        .map(|i| msg.get(i).expect("index < len").as_ref())
-        .collect()
+/// look inside a raw multipart message. Returns frames in a fixed-size stack
+/// array plus the real count, rather than a `Vec`: this runs on every single
+/// message the actor receives, so avoiding a heap allocation here matters at
+/// event rate (unlike the one-shot subscribe/unsubscribe paths elsewhere in
+/// this file, which can afford to allocate).
+fn zmq_frames(msg: &ZmqMessage) -> ([&[u8]; MAX_FRAMES], usize) {
+    let len = msg.len().min(MAX_FRAMES);
+    let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
+    for (i, slot) in frames.iter_mut().enumerate().take(len) {
+        *slot = msg.get(i).expect("index < len").as_ref();
+    }
+    (frames, len)
 }
 
 /// Decode one multipart event message and fan it out to its topic's
@@ -659,12 +671,12 @@ fn zmq_frames(msg: &ZmqMessage) -> Vec<&[u8]> {
 /// last subscriber just unsubscribed — the ZMQ filter clears asynchronously
 /// — is dropped silently here, same as an unrecognized/undecodable frame).
 fn handle_event_message(msg: &ZmqMessage, topics: &HashMap<String, TopicState>) {
-    let frames = zmq_frames(msg);
+    let (frames, len) = zmq_frames(msg);
 
-    let Ok(wire::Frames::Event(event)) = wire::parse_frames(&frames) else {
+    let Ok(wire::Frames::Event(event)) = wire::parse_frames(&frames[..len]) else {
         return;
     };
-    let Some(state) = topics.get(&event.topic) else {
+    let Some(state) = topics.get(event.topic) else {
         return;
     };
     if let Ok(payload) = wire::decode_payload(
@@ -703,11 +715,11 @@ fn dispatch_payload(state: &TopicState, payload: Arc<EventPayload>) {
 }
 
 fn handle_heartbeat_message(msg: &ZmqMessage, heartbeats: &mut HashMap<String, HeartbeatState>) {
-    let frames = zmq_frames(msg);
-    let Ok(wire::Frames::Heartbeat(hb)) = wire::parse_frames(&frames) else {
+    let (frames, len) = zmq_frames(msg);
+    let Ok(wire::Frames::Heartbeat(hb)) = wire::parse_frames(&frames[..len]) else {
         return;
     };
-    if let Some(state) = heartbeats.get_mut(&hb.topic) {
+    if let Some(state) = heartbeats.get_mut(hb.topic) {
         state.last_seen = Instant::now();
         state.reported_stale = false;
     }

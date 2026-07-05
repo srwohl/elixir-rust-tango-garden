@@ -65,7 +65,7 @@ fn parse_and_decode(f: &Value, idl_version: u8) -> (EventKind, EventPayload) {
         Frames::Heartbeat(_) => panic!("expected an event, got a heartbeat"),
     };
 
-    let name = parse_event_name(&msg.topic).expect("known event name");
+    let name = parse_event_name(msg.topic).expect("known event name");
     let payload = decode_payload(
         name.kind,
         idl_version,
@@ -200,7 +200,7 @@ fn error_event_decodes_dev_error_list() {
     };
     assert!(msg.call_info.call_is_except);
 
-    let name = parse_event_name(&msg.topic).unwrap();
+    let name = parse_event_name(msg.topic).unwrap();
     let payload = decode_payload(
         name.kind,
         5,
