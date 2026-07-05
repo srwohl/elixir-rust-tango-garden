@@ -127,13 +127,19 @@ async fn dispatch(
     // synthetic error per subscription, but a re-dispatch after partial
     // batches could repeat an id). `try_send`: the manager must never be
     // able to stall the pump — if its queue is full the keep-alive
-    // reconcile pass is the backstop for the lost report.
+    // reconcile pass is the backstop for the lost report. Counted only in
+    // `manager::handle_lost`, not here: that is the one place a loss is
+    // actually acted on (a `try_send` that failed because the manager's
+    // queue is full was never handled, so it must not be counted as if it
+    // was — the earlier `metrics.heartbeat_losses.fetch_add` right here
+    // double-counted every real loss, since both this detection and the
+    // manager's handling of the message it triggers ran for the exact same
+    // event).
     let mut lost_seen: HashSet<_> = HashSet::new();
     for ev in &batch {
         if matches!(&ev.value, EventValue::Errors(_)) {
             metrics.error_events.fetch_add(1, Ordering::Relaxed);
             if is_heartbeat_loss(ev) && lost_seen.insert(ev.id) {
-                metrics.heartbeat_losses.fetch_add(1, Ordering::Relaxed);
                 let _ = mgr_tx.try_send(ManagerMsg::Lost(ev.id));
             }
         }

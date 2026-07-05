@@ -668,9 +668,29 @@ pub struct EventRendezvous {
 /// event_topic, channel_name]`, docs/04) — the Rust counterpart of
 /// `tango_ex`'s `Tango.EventSubscription.from_reply/2`. Only the fields this
 /// client currently acts on are kept; alternate endpoint pairs are parsed
-/// (to locate the real topic/endpoint) and then dropped, but `channel_name`
-/// (the last element) is kept as `heartbeat_topic` — the SUB filter the
-/// heartbeat socket needs (docs/18 C8), distinct from `event_topic`.
+/// (to locate the real topic/endpoint) and then dropped.
+///
+/// `channel_name` (the last element) is the admin device's *channel*, not
+/// the literal heartbeat topic: cppTango's `ZmqEventSupplier` publishes every
+/// heartbeat under `channel_name + "." + HEARTBEAT_EVENT_NAME` (`tango_const.h`'s
+/// `HEARTBEAT_EVENT_NAME = "heartbeat"`) — confirmed live against a real
+/// TangoTest server (`.../dserver/tangotest/test.heartbeat` on the wire vs.
+/// `.../dserver/tangotest/test` from this reply alone). Using the bare
+/// channel name as `heartbeat_topic` still *received* every heartbeat
+/// (ZMQ SUB filtering is a byte-prefix match, and the bare channel name is a
+/// prefix of the real topic), which is why subscribing ever worked at all —
+/// but every exact-string lookup this client does against `heartbeat_topic`
+/// (tracking "have we seen a heartbeat for this topic recently") silently
+/// never matched, so the very first heartbeat this client received after
+/// each connect (whichever one happened to be in flight before the topic
+/// state's initial timestamp was set) was also the *last* one ever recorded
+/// — guaranteeing a synthetic heartbeat-loss timeout at just about exactly
+/// [`tango_zmq_events::consumer::DEFAULT_HEARTBEAT_TIMEOUT`] after every
+/// subscribe, regardless of real server health. Appending the suffix here,
+/// once, at the source, fixes every consumer of `heartbeat_topic` (the ZMQ
+/// SUB filter and the exact-match tracking both need the same string; a
+/// filter on the fuller, correct topic is if anything more precise than the
+/// old bare-channel-name prefix).
 fn parse_rendezvous(reply: TangoAny) -> Result<EventRendezvous, EventError> {
     let arr = match reply {
         TangoAny::DevVarLongStringArray(v) => v,
@@ -681,7 +701,7 @@ fn parse_rendezvous(reply: TangoAny) -> Result<EventRendezvous, EventError> {
             heartbeat_endpoint: heartbeat.clone(),
             event_endpoint: event.clone(),
             event_topic: rest[rest.len() - 2].clone(),
-            heartbeat_topic: rest[rest.len() - 1].clone(),
+            heartbeat_topic: format!("{}.heartbeat", rest[rest.len() - 1]),
         }),
         other => Err(EventError::MalformedRendezvous(other.to_vec())),
     }

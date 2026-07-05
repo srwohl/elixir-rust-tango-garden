@@ -42,9 +42,27 @@ fn consumer_cell() -> &'static OnceCell<ConsumerHandle> {
 
 pub(crate) async fn consumer_handle() -> ConsumerHandle {
     consumer_cell()
-        .get_or_init(|| async { ConsumerHandle::spawn() })
+        .get_or_init(|| async { ConsumerHandle::spawn_with_heartbeat_timeout(heartbeat_timeout()) })
         .await
         .clone()
+}
+
+/// The process-wide consumer's heartbeat-loss timeout, overridable via
+/// `TANGO_HEARTBEAT_TIMEOUT_S` — found live: `tango_zmq_events::consumer`'s
+/// hardcoded default (20s, "2x cppTango's assumed 10s heartbeat push
+/// period") trips on almost every cycle against a device whose actual
+/// heartbeat push period runs close to or past that default, independent of
+/// subscription count or load (confirmed against a real TangoTest instance:
+/// losses recurred at the same rate with 2 trivial subscriptions as with 70).
+/// Since this consumer is a process-wide singleton ([`consumer_cell`]),
+/// there is no per-subscription knob for this — one env var for the whole
+/// process, read once at first use.
+fn heartbeat_timeout() -> std::time::Duration {
+    std::env::var("TANGO_HEARTBEAT_TIMEOUT_S")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map(std::time::Duration::from_secs)
+        .unwrap_or(tango_zmq_events::consumer::DEFAULT_HEARTBEAT_TIMEOUT)
 }
 
 /// Look up a live connection actor for `host:port`, or connect and spawn a
