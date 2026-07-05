@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 
 use tango_client::{Database, DeviceProxy};
 
-use crate::events::EventHub;
+use crate::events::{EventHub, UiBatchConfig};
 
 /// `TANGO_HOST`, resolved the same way every Tango client does (this demo
 /// only implements the env-var half `tango-client` itself falls back from —
@@ -116,7 +116,13 @@ impl AppState {
                     5,
                 )))
                 .live_tap(4096)
-                .conflated_tap(1024)
+                // No `.conflated_tap(...)`: this app has nothing that reads
+                // `Pump::conflated_feed()`. Building that tap anyway would
+                // cost real CPU for zero benefit — `tango-pump`'s dispatch
+                // unconditionally builds a per-batch `HashSet` and clones+
+                // sends an `Arc<Event>` per distinct attribute in the batch
+                // whenever `PumpBuilder::conflated_tap` was called at all,
+                // regardless of whether any receiver is ever subscribed.
                 .last_values()
                 .start(),
         );
@@ -127,7 +133,20 @@ impl AppState {
             db,
             devices: RwLock::new(HashMap::new()),
             failures: RwLock::new(Vec::new()),
-            events: EventHub::new(Arc::clone(&pump)),
+            events: EventHub::new(
+                Arc::clone(&pump),
+                UiBatchConfig {
+                    // The "page refresh rate": how many events one SSE
+                    // message can coalesce, and how long the bridge waits
+                    // for more before flushing what it has. `_AGE_MS=0`
+                    // disables coalescing (one SSE message per event).
+                    max_rows: env_u64("TANGO_WEBVIEW_UI_BATCH_ROWS", 500) as usize,
+                    max_age: std::time::Duration::from_millis(env_u64(
+                        "TANGO_WEBVIEW_UI_BATCH_AGE_MS",
+                        100,
+                    )),
+                },
+            ),
             pump,
         });
         state.rescan().await;

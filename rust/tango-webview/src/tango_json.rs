@@ -6,9 +6,17 @@
 //! demo allows itself, since it is Tango's own wire enumeration, not
 //! anything about a particular device or attribute.
 
+use std::borrow::Cow;
+
 use serde_json::{json, Value};
 use tango_types::canonical::{Attribute, AttributeConfig};
 use tango_types::generated::{AttrValUnion, DevCmdInfo, TangoAny};
+
+/// Arrays with at most this many elements stay inline JSON: they're cheap to
+/// format and stay human-readable in the event log. Anything larger (spectra,
+/// images) goes out as a raw little-endian binary payload in the WebSocket
+/// frame instead — see [`attr_value_to_json_bin`].
+const INLINE_MAX: usize = 16;
 
 /// `Tango::CmdArgType` — shared by command in/out types and attribute
 /// `data_type`. Confirmed live: 0-19 and 22-26/29 read directly off a running
@@ -270,10 +278,14 @@ pub fn split_write_value(value: &Value) -> (Vec<f64>, Vec<String>, Vec<bool>) {
     (values, strings, bools)
 }
 
-pub fn attribute_to_json(a: &Attribute) -> Value {
+/// Every field of the attribute JSON except `value` — the part the inline-JSON
+/// and binary-frame shapes share verbatim. Only `value` legitimately diverges
+/// (inline number array vs `__bin__` descriptor), so the callers supply it and
+/// this envelope is defined once.
+fn attribute_envelope(a: &Attribute, value: Value) -> Value {
     json!({
         "name": a.name,
-        "value": attr_value_to_json(&a.value),
+        "value": value,
         "quality": format!("{:?}", a.quality),
         "time_sec": a.time.tv_sec,
         "r_dim": {"x": a.r_dim.dim_x, "y": a.r_dim.dim_y},
@@ -282,6 +294,104 @@ pub fn attribute_to_json(a: &Attribute) -> Value {
             "reason": e.reason, "desc": e.desc, "origin": e.origin, "severity": format!("{:?}", e.severity),
         })).collect::<Vec<_>>(),
     })
+}
+
+pub fn attribute_to_json(a: &Attribute) -> Value {
+    attribute_envelope(a, attr_value_to_json(&a.value))
+}
+
+/// A bulk numeric attribute value as `(dtype, element_count, raw LE bytes)` —
+/// the borrow that the WebSocket frame appends verbatim (a memcpy, no decimal
+/// formatting). `Cow::Borrowed` reinterprets the `Vec<T>` in place via
+/// `bytemuck`; only `ATT_BOOL` needs an owned copy (Rust `bool` isn't `Pod`).
+/// Returns `None` for the non-numeric variants (strings/states/no-data), which
+/// stay inline JSON. Byte order is native — assumed little-endian on both the
+/// server and every realistic browser, which the typed-array decode relies on.
+fn bulk_payload(v: &AttrValUnion) -> Option<(&'static str, usize, Cow<'_, [u8]>)> {
+    Some(match v {
+        AttrValUnion::ATT_UCHAR(x) => ("u8", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_SHORT(x) => ("i16", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_USHORT(x) => ("u16", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_LONG(x) => ("i32", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_ULONG(x) => ("u32", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_LONG64(x) => ("i64", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_ULONG64(x) => ("u64", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_FLOAT(x) => ("f32", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_DOUBLE(x) => ("f64", x.len(), Cow::Borrowed(bytemuck::cast_slice(x))),
+        AttrValUnion::ATT_BOOL(x) => (
+            "bool",
+            x.len(),
+            Cow::Owned(x.iter().map(|b| *b as u8).collect()),
+        ),
+        // Non-numeric variants stay inline JSON. Listed explicitly (rather than
+        // a `_` catch-all) so adding a numeric `AttrValUnion` variant is a
+        // compile error here until it's given a dtype, instead of silently
+        // losing the binary-transport win.
+        AttrValUnion::ATT_STRING(_)
+        | AttrValUnion::ATT_STATE(_)
+        | AttrValUnion::DEVICE_STATE(_)
+        | AttrValUnion::ATT_ENCODED(_)
+        | AttrValUnion::ATT_NO_DATA(_) => return None,
+    })
+}
+
+/// Value payload for the WebSocket frame: the inline-JSON [`attr_value_to_json`]
+/// for scalars and small arrays, but for large numeric arrays (and `DevEncoded`
+/// image bytes) a `{"__bin__": {dtype, off, len}}` descriptor whose raw bytes
+/// are appended to `payloads` — the offset is into the frame's trailing binary
+/// region. This is where the server-CPU win lives: no `Value` tree of a million
+/// `Number` nodes and no decimal formatting for the big arrays, just a slice
+/// handed to the frame writer. The browser reads the descriptor and views the
+/// bytes as a typed array (zero-copy) for the eventual visualization.
+pub fn attr_value_to_json_bin<'a>(
+    v: &'a AttrValUnion,
+    payloads: &mut Vec<Cow<'a, [u8]>>,
+    off: &mut usize,
+) -> Value {
+    // DevEncoded carries the raw image bytes (JPEG/RGB/GRAY...) — ship them as
+    // binary rather than the old `{format, bytes: len}` summary that dropped
+    // the pixels entirely; this is exactly the payload the viz path wants.
+    if let AttrValUnion::ATT_ENCODED(list) = v {
+        return json!(list
+            .iter()
+            .map(|e| {
+                let bytes: &[u8] = &e.encoded_data;
+                if bytes.is_empty() {
+                    return json!({"format": e.encoded_format, "bytes": 0});
+                }
+                let d = json!({
+                    "format": e.encoded_format,
+                    "__bin__": {"dtype": "u8", "off": *off, "len": bytes.len()},
+                });
+                payloads.push(Cow::Borrowed(bytes));
+                *off += bytes.len();
+                d
+            })
+            .collect::<Vec<_>>());
+    }
+
+    let Some((dtype, len, bytes)) = bulk_payload(v) else {
+        return attr_value_to_json(v); // strings / states / no-data: inline
+    };
+    if len <= INLINE_MAX {
+        return attr_value_to_json(v); // small: cheap to format, keep readable
+    }
+    let byte_len = bytes.len();
+    let descriptor = json!({"__bin__": {"dtype": dtype, "off": *off, "len": len}});
+    payloads.push(bytes);
+    *off += byte_len;
+    descriptor
+}
+
+/// [`attribute_to_json`] for the WebSocket frame — same [`attribute_envelope`],
+/// but the `value` field routes through [`attr_value_to_json_bin`] so a large
+/// array becomes a binary descriptor instead of an inline JSON number array.
+pub fn attribute_to_json_bin<'a>(
+    a: &'a Attribute,
+    payloads: &mut Vec<Cow<'a, [u8]>>,
+    off: &mut usize,
+) -> Value {
+    attribute_envelope(a, attr_value_to_json_bin(&a.value, payloads, off))
 }
 
 pub fn attribute_config_to_json(c: &AttributeConfig) -> Value {

@@ -734,21 +734,82 @@ onClick($('#grpCmdBtn'), 'group command', async () => {
   );
 });
 
-// ---- live SSE feed ---------------------------------------------------------
+// ---- live WebSocket feed ---------------------------------------------------
+//
+// Frames are binary: [u32 LE json_len][json][binary region]. The JSON is the
+// message envelope; large attribute arrays are NOT in it — each is a
+// {"__bin__": {dtype, off, len}} descriptor pointing into the binary region.
+// That's the server-CPU win: a million-element image is raw LE bytes here, not
+// a JSON number array the server had to format and we'd have to re-parse.
 
-function connectEvents() {
-  const es = new EventSource('/api/events');
-  es.onmessage = (msg) => {
-    let ev;
-    try { ev = JSON.parse(msg.data); } catch (e) { return; }
-    switch (ev.kind) {
-      case 'subscribed':
-        logLine(`[sub ${ev.sub_id}] subscribed ${ev.device}/${ev.attr} (${ev.event_type})`);
-        break;
-      case 'sub_error':
-        logLine(`[sub ${ev.sub_id}] ${ev.device}/${ev.attr}: ${ev.error}`, true);
-        break;
-      case 'pump_metrics': {
+// dtype -> [DataView getter, element byte size]. DataView reads are
+// alignment-free, so we can preview any offset without copying; the eventual
+// full-array visualization would instead do `buf.slice(...)` into a typed array.
+// dtype vocabulary must match the Rust `bulk_payload` in src/tango_json.rs —
+// that's the source of truth for what strings can appear here.
+const BIN_TYPES = {
+  u8:   ['getUint8', 1],   bool: ['getUint8', 1],
+  i16:  ['getInt16', 2],   u16:  ['getUint16', 2],
+  i32:  ['getInt32', 4],   u32:  ['getUint32', 4],
+  f32:  ['getFloat32', 4], f64:  ['getFloat64', 8],
+  i64:  ['getBigInt64', 8], u64: ['getBigUint64', 8],
+};
+const DEC = new TextDecoder();
+
+// A short human preview of a binary array value, read straight from the frame
+// buffer via DataView — no decode of the whole array. `buf`/`binBase` locate
+// this frame's binary region; `desc.__bin__.off` is the array's offset in it.
+function binPreview(desc, buf, binBase) {
+  const b = desc.__bin__;
+  const t = BIN_TYPES[b.dtype];
+  // Fail visibly rather than silently decoding as some default dtype — that
+  // would render plausible-looking garbage if Rust and JS ever disagreed.
+  if (!t) return `${b.dtype}[${b.len}] (unknown dtype)`;
+  const [getter, size] = t;
+  const n = Math.min(b.len, 8);
+  const dv = new DataView(buf, binBase + b.off, n * size);
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(dv[getter](i * size, true).toString());
+  if (b.len === 1) return out[0];
+  return `${b.dtype}[${b.len}] ${out.join(', ')}${b.len > n ? ', …' : ''}`;
+}
+
+// One event from an `event_batch` frame — every event still gets its own log
+// line / cell flash; only the transport is coalesced (server-side
+// `TANGO_WEBVIEW_UI_BATCH_ROWS`/`_AGE_MS`), not the data. `buf`/`binBase` give
+// access to the frame's binary region for any `__bin__` array values.
+function handleEvent(ev, buf, binBase) {
+  const v = ev.value;
+  let text;
+  if (v.kind === 'attribute') {
+    const val = v.attribute.value;
+    text = (val && val.__bin__) ? binPreview(val, buf, binBase) : shortValue(val);
+  }
+  else if (v.kind === 'errors') text = 'ERROR ' + v.errors.map(e => e.reason).join(',');
+  else text = v.kind;
+  logLine(`[${ev.via}${ev.sub_id ? ' ' + ev.sub_id : ''}] ${ev.device}/${ev.attr_name}: ${text}`, v.kind === 'errors');
+  if (ev.device === currentDevice) {
+    const tr = $(`#attr-table tr[data-attr="${CSS.escape(ev.attr_name)}"]`);
+    if (tr) flashCell(tr.querySelector('.val'), text);
+  }
+}
+
+// Decode one binary frame into (envelope JSON, buffer, binary-region base).
+function decodeFrame(buf) {
+  const jsonLen = new DataView(buf).getUint32(0, true);
+  const json = DEC.decode(new Uint8Array(buf, 4, jsonLen));
+  return { ev: JSON.parse(json), binBase: 4 + jsonLen };
+}
+
+function dispatchFrame(ev, buf, binBase) {
+  switch (ev.kind) {
+    case 'subscribed':
+      logLine(`[sub ${ev.sub_id}] subscribed ${ev.device}/${ev.attr} (${ev.event_type})`);
+      break;
+    case 'sub_error':
+      logLine(`[sub ${ev.sub_id}] ${ev.device}/${ev.attr}: ${ev.error}`, true);
+      break;
+    case 'pump_metrics': {
         // The pump's own health strip, refreshed in place (not appended to
         // the log) — the webview twin of the C++ ingestor's dashboard.
         const bad = ev.sink_missed > 0 || ev.heartbeat_losses > 0;
@@ -763,24 +824,27 @@ function connectEvents() {
         el.style.color = bad ? '#c62828' : '';
         break;
       }
-      case 'event': {
-        const v = ev.value;
-        let text;
-        if (v.kind === 'attribute') text = shortValue(v.attribute.value);
-        else if (v.kind === 'errors') text = 'ERROR ' + v.errors.map(e => e.reason).join(',');
-        else text = v.kind;
-        logLine(`[${ev.via}${ev.sub_id ? ' ' + ev.sub_id : ''}] ${ev.device}/${ev.attr_name}: ${text}`, v.kind === 'errors');
-        if (ev.device === currentDevice) {
-          const tr = $(`#attr-table tr[data-attr="${CSS.escape(ev.attr_name)}"]`);
-          if (tr) flashCell(tr.querySelector('.val'), text);
-        }
+      case 'event_batch':
+        ev.events.forEach(e => handleEvent(e, buf, binBase));
         break;
-      }
       default:
         break;
     }
+}
+
+// WebSocket (not EventSource): binary frames, and a small manual reconnect
+// loop since WebSocket — unlike EventSource — doesn't reconnect itself.
+function connectEvents() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/api/ws`);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = (msg) => {
+    let frame;
+    try { frame = decodeFrame(msg.data); } catch (e) { return; }
+    dispatchFrame(frame.ev, msg.data, frame.binBase);
   };
-  es.onerror = () => { /* browser auto-reconnects EventSource */ };
+  ws.onclose = () => { setTimeout(connectEvents, 1000); };
+  ws.onerror = () => { ws.close(); };
 }
 
 loadTree();

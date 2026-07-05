@@ -12,8 +12,9 @@ tango-pump = { path = "../tango-pump" }
 tango-types = { path = "../tango-types" }
 tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
-axum = { version = "0.8", features = ["json"] }
+axum = { version = "0.8", features = ["json", "ws"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["alloc", "std"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
+bytes = "1"
+bytemuck = "1"

@@ -4,20 +4,17 @@
 //! from `/api/tree` or a device's own `/api/device/{name}` detail.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::sync::Arc;
 
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::stream::Stream;
-use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio_stream::wrappers::BroadcastStream;
+use tokio::sync::broadcast;
 
 use tango_client::{AdminOpError, DeviceProxy, Group, InvokeError};
 use tango_types::canonical::Attribute;
@@ -110,7 +107,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/device/{name}/sink/stop", post(sink_stop))
         .route("/api/pump/metrics", get(pump_metrics))
         .route("/api/pump/last_values", get(pump_last_values))
-        .route("/api/events", get(sse))
+        .route("/api/ws", get(ws))
         .route("/api/group/ping", post(group_ping))
         .route("/api/group/command", post(group_command))
         .route("/api/group/read_attribute", post(group_read_attribute))
@@ -565,17 +562,41 @@ async fn sink_stop(State(state): State<Arc<AppState>>, Path(name): Path<String>)
     Ok(Json(json!({"stopped": stopped})))
 }
 
-async fn sse(
-    State(state): State<Arc<AppState>>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let rx: tokio::sync::broadcast::Receiver<Value> = state.events.feed();
-    let stream = BroadcastStream::new(rx).filter_map(|msg| async move {
-        match msg {
-            Ok(v) => Some(Ok(SseEvent::default().data(v.to_string()))),
-            Err(_lagged) => None,
+/// The live-event feed. `EventHub` builds each frame once (a small JSON
+/// envelope + a binary region of raw array bytes) and broadcasts `Bytes`, so
+/// every connected tab is a refcount clone, not a re-serialization; here we
+/// just relay each frame as one binary WebSocket message.
+async fn ws(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade.on_upgrade(move |socket| ws_loop(socket, state))
+}
+
+async fn ws_loop(mut socket: WebSocket, state: Arc<AppState>) {
+    let mut rx = state.events.feed();
+    loop {
+        tokio::select! {
+            // Server -> browser: relay every frame as a binary message.
+            frame = rx.recv() => match frame {
+                Ok(bytes) => {
+                    if socket.send(Message::Binary(bytes)).await.is_err() {
+                        break; // client gone
+                    }
+                }
+                // Lagged just means this tab couldn't keep up with the burst;
+                // the bus is fine, keep relaying from wherever it is now.
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+            // Browser -> server: we send nothing meaningful upstream, but we
+            // must poll the socket so a client Close (or transport error) ends
+            // this task instead of leaking a `broadcast::Receiver`. axum
+            // answers pings automatically.
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Err(_)) => break,
+                Some(Ok(_)) => {}
+            },
         }
-    });
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    }
 }
 
 #[derive(Deserialize)]
