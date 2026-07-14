@@ -1,0 +1,17 @@
+[package]
+name = "tango-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Device-server runtime: acceptor, dispatch, polling, events, locking, admin device."
+
+[dependencies]
+tango-cdr = { path = "../tango-cdr" }
+tango-types = { path = "../tango-types" }
+tango-giop = { path = "../tango-giop" }
+tango-server-api = { path = "../tango-server-api" }
+
+[dev-dependencies]
+tango-client = { path = "../tango-client" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

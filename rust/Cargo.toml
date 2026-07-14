@@ -10,6 +10,7 @@ members = [
     "tango-zmq-events",
     "tango-webview",
     "tango-pump",
+    "tango-server",
 ]
 
 [workspace.package]

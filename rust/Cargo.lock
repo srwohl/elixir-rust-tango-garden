@@ -877,6 +877,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tango-server"
+version = "0.0.0"
+dependencies = [
+ "tango-cdr",
+ "tango-client",
+ "tango-giop",
+ "tango-server-api",
+ "tango-types",
+ "tokio",
+]
+
+[[package]]
 name = "tango-server-api"
 version = "0.0.0"
 dependencies = [
