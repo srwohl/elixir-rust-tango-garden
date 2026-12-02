@@ -1,0 +1,4 @@
+name = "tango_gleam"
+version = "0.1.0"
+target = "erlang"
+description = "A typed Tango Controls device proxy for Gleam on the BEAM."

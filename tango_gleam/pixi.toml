@@ -1,0 +1,33 @@
+[workspace]
+name = "tango-gleam"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+
+[dependencies]
+python = "3.12.*"
+pytango = "10.3.*"
+gleam = "1.19.*"
+elixir = "1.19.*"
+
+[tasks]
+check = "gleam check"
+beam = "python scripts/beam.py"
+test-proxy = "python scripts/test_proxy.py"
+test-server = "python scripts/test_server.py"
+test-demo = { cmd = "python ../scripts/beam.py test", cwd = "demo" }
+test = { depends-on = ["test-proxy", "test-server", "test-demo"] }
+demo-counter = { cmd = "python ../scripts/beam.py run -m tango_demo/counter", cwd = "demo" }
+demo-tango-test = { cmd = "python ../scripts/beam.py run -m tango_demo/tango_test", cwd = "demo" }
+
+[feature.lab.dependencies]
+tango-database = "5.32.*"
+mysql-server = "9.7.*"
+jive = "8.1.*"
+openjdk = "21.*"
+
+[feature.lab.tasks]
+tango-lab = "python scripts/tango_lab.py"
+tango-db-check = "python scripts/tango_lab.py --check --port 0 --dashboard-port 0"
+
+[environments]
+lab = ["lab"]

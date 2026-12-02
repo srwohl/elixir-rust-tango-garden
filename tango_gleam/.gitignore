@@ -1,0 +1,4 @@
+/.pixi/
+/build/
+__pycache__/
+erl_crash.dump

@@ -1,0 +1,7 @@
+name = "tango_demo"
+version = "0.1.0"
+target = "erlang"
+description = "Example devices served by tango_gleam."
+
+[dependencies]
+tango_gleam = { path = ".." }
