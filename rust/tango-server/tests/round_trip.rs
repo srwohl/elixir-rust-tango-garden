@@ -1,4 +1,4 @@
-use tango_server_api::server::{Device, Device_2, Device_3, Device_4, Device_5, Device_6};
+use tango_server::idl::server::{Device, Device_2, Device_3, Device_4, Device_5, Device_6};
 use tango_types::generated::{DevFailed, DevState};
 
 struct HelloDevice;
@@ -27,7 +27,6 @@ impl Device_4 for HelloDevice {}
 impl Device_5 for HelloDevice {}
 impl Device_6 for HelloDevice {}
 
-
 #[tokio::test]
 async fn ping_state_status_name_round_trip() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -38,9 +37,12 @@ async fn ping_state_status_name_round_trip() {
 
     let corbaloc = format!("corbaloc:iiop:127.0.0.1:{port}/test/tango-server/1");
     let dev = tango_client::DeviceProxy::from_corbaloc_str(&corbaloc).unwrap();
-    
+
     assert!(dev.ping().await.is_ok());
     assert_eq!(dev.name().await.unwrap(), "test/tango-server/1");
     assert_eq!(dev.state().await.unwrap(), DevState::ON);
-    assert_eq!(dev.status().await.unwrap(), "The device is in the ON state.");
+    assert_eq!(
+        dev.status().await.unwrap(),
+        "The device is in the ON state."
+    );
 }

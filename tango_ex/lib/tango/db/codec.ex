@@ -4,7 +4,8 @@ defmodule Tango.Db.Codec do
   commands (phase 08 DB client; see `docs/09-findings-polling.md` and the
   `db-client-plan` memory). The Database (`sys/database/2`) is itself a Tango
   device whose property commands speak a **count-prefixed** flat string array;
-  cppTango's `DatabaseInternal.cpp` is the reference for every layout here.
+  cppTango's `DatabaseInternal.cpp` is the reference for the legacy layouts;
+  the negotiated endpoint commands use versioned `key=value` records.
 
   Keeping this pure (lists in, maps out — no sockets) is the robustness win: the
   parsing rules (notably the `n_values == 0` dummy `" "` placeholder) are fully
@@ -71,6 +72,128 @@ defmodule Tango.Db.Codec do
     {attrs, _leftover} = take_attrs(rest, to_int(n_attribs), %{})
     %{device: device, attributes: attrs}
   end
+
+  @endpoint_fields ~w(negotiation device exported server host pid class version)
+
+  @doc "Encode a negotiated v1 endpoint offer; the IOR is separate from the ordered endpoints."
+  def export_device_endpoints_argin(
+        %{device: device, host: host, pid: pid, version: version, endpoints: endpoints} = offer
+      ) do
+    ior = Map.get(offer, :ior, "")
+    pid = if is_integer(pid), do: Integer.to_string(pid), else: pid
+
+    if Enum.all?([device, host, pid, version], &endpoint_text?/1) and
+         is_binary(ior) and String.valid?(ior) and
+         endpoint_list?(endpoints) and (ior != "" or endpoints != []) do
+      {:ok,
+       [
+         "negotiation=1",
+         "device=#{device}",
+         "host=#{host}",
+         "pid=#{pid}",
+         "version=#{version}",
+         "ior=#{ior}"
+       ] ++
+         Enum.map(endpoints, &("endpoint=" <> &1))}
+    else
+      {:error, :invalid_endpoint_offer}
+    end
+  end
+
+  def export_device_endpoints_argin(_), do: {:error, :invalid_endpoint_offer}
+
+  @doc "Encode a negotiated v1 lookup. Omit `accept` entries to request all schemes."
+  def import_device_endpoints_argin(device, opts) do
+    host = Keyword.get(opts, :client_host)
+    zones = Keyword.get(opts, :zones, [])
+    accept = Keyword.get(opts, :accept, [])
+
+    if endpoint_text?(device) and (is_nil(host) or endpoint_text?(host)) and
+         endpoint_list?(zones) and endpoint_list?(accept) do
+      host_entry = if is_nil(host), do: [], else: ["client_host=" <> host]
+
+      {:ok,
+       ["negotiation=1", "device=" <> device] ++
+         host_entry ++
+         Enum.map(zones, &("zone=" <> &1)) ++ Enum.map(accept, &("accept=" <> &1))}
+    else
+      {:error, :invalid_endpoint_lookup}
+    end
+  end
+
+  @doc "Decode a negotiated v1 lookup reply, preserving candidate and diagnostic order."
+  def parse_device_endpoints(lines) when is_list(lines) do
+    with {:ok, fields, endpoints, filtered} <- endpoint_record(lines, %{}, [], []),
+         %{
+           "negotiation" => "1",
+           "device" => device,
+           "exported" => exported,
+           "server" => server,
+           "host" => host,
+           "pid" => pid,
+           "class" => class,
+           "version" => version
+         } <- fields,
+         true <- device != "" and exported in ["0", "1"],
+         {pid, ""} <- Integer.parse(pid),
+         true <- exported == "1" or (endpoints == [] and filtered == []) do
+      {:ok,
+       %{
+         device: device,
+         exported: exported == "1",
+         server: server,
+         host: host,
+         pid: pid,
+         class: class,
+         version: version,
+         endpoints: endpoints,
+         filtered: filtered
+       }}
+    else
+      _ -> {:error, :invalid_endpoint_reply}
+    end
+  end
+
+  def parse_device_endpoints(_), do: {:error, :invalid_endpoint_reply}
+
+  defp endpoint_record([], fields, endpoints, filtered),
+    do: {:ok, fields, Enum.reverse(endpoints), Enum.reverse(filtered)}
+
+  defp endpoint_record([line | rest], fields, endpoints, filtered) when is_binary(line) do
+    with true <- String.valid?(line) do
+      case :binary.split(line, "=") do
+        ["endpoint", uri] when byte_size(uri) > 0 ->
+          endpoint_record(rest, fields, [uri | endpoints], filtered)
+
+        ["filtered", item] ->
+          case Regex.run(~r/\A(.+) (\S+)\z/s, item, capture: :all_but_first) do
+            [uri, reason] ->
+              endpoint_record(rest, fields, endpoints, [
+                %{endpoint: uri, reason: reason} | filtered
+              ])
+
+            _ ->
+              :error
+          end
+
+        [key, value] when key in @endpoint_fields ->
+          if Map.has_key?(fields, key),
+            do: :error,
+            else: endpoint_record(rest, Map.put(fields, key, value), endpoints, filtered)
+
+        [key, _] when byte_size(key) > 0 and key != "endpoint" ->
+          endpoint_record(rest, fields, endpoints, filtered)
+
+        _ ->
+          :error
+      end
+    end
+  end
+
+  defp endpoint_record(_, _, _, _), do: :error
+
+  defp endpoint_text?(value), do: is_binary(value) and value != "" and String.valid?(value)
+  defp endpoint_list?(values), do: is_list(values) and Enum.all?(values, &endpoint_text?/1)
 
   # ---- internals ---------------------------------------------------------
 

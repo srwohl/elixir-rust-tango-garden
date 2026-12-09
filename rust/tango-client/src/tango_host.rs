@@ -1,7 +1,5 @@
 //! `TANGO_HOST` discovery: the `TANGO_HOST` environment variable, falling
-//! back to `/etc/tangorc`'s `TANGO_HOST=` line — the two ways a real Tango
-//! client locates its Database (`tango_ex`'s `Tango.DeviceProxy` only
-//! implements the env-var half so far).
+//! back to `/etc/tangorc`'s `TANGO_HOST=` line.
 
 use std::path::Path;
 

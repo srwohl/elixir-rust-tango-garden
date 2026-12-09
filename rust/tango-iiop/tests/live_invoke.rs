@@ -1,6 +1,4 @@
-//! The first Rust-client peer proof (docs/15 §F.4): `TcpChannel` invoking a
-//! real cppTango Database device over a live TCP connection — no Elixir, no
-//! docker, just this crate talking IIOP to a real peer.
+//! `TcpChannel` invoking a real cppTango Database device over IIOP.
 //!
 //! Env-gated on `TANGO_LIVE_HOST` (`host:port`); skipped by default:
 //!

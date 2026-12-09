@@ -6,12 +6,32 @@ rust-version.workspace = true
 publish.workspace = true
 description = "Device-server runtime: acceptor, dispatch, polling, events, locking, admin device."
 
+[features]
+default = ["runner", "macros"]
+macros = ["dep:tango-server-macros"]
+
+runner = ["dep:tokio", "dep:thiserror", "dep:tango-client", "dep:tango-iiop"]
+events = ["runner", "dep:tango-zmq-events"]
+giop-quic = ["runner", "dep:tango-quic", "dep:rustls-pki-types"]
+quic = ["giop-quic"]
+
 [dependencies]
 tango-cdr = { path = "../tango-cdr" }
 tango-types = { path = "../tango-types" }
 tango-giop = { path = "../tango-giop" }
-tango-server-api = { path = "../tango-server-api" }
+tango-iiop = { path = "../tango-iiop", optional = true }
+tango-client = { path = "../tango-client", optional = true }
+
+tango-server-macros = { path = "../tango-server-macros", optional = true }
+
+tango-quic = { path = "../tango-quic", optional = true }
+tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"], optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"], optional = true }
+thiserror = { version = "2", optional = true }
+rustls-pki-types = { version = "1", optional = true }
 
 [dev-dependencies]
-tango-client = { path = "../tango-client" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+base64 = "0.22"
+rcgen = { version = "0.13.2", default-features = false, features = ["ring"] }
+tango-client = { path = "../tango-client", features = ["giop-quic"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }

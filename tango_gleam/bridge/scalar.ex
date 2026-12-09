@@ -31,9 +31,16 @@ defmodule TangoGleam.Scalar do
   def kind({:long_string_array, _, _}), do: :long_string_array
 
   def tag(:void), do: :dev_void
+  def tag(:long_array), do: :dev_var_long_array
   def tag(kind), do: @scalars |> List.keyfind(kind, 0) |> elem(1)
 
   def any(:void), do: {:ok, :dev_void}
+
+  def any({:long_array, longs}) do
+    if Enum.all?(longs, &(&1 in -2_147_483_648..2_147_483_647)),
+      do: {:ok, {:dev_var_long_array, longs}},
+      else: error(:invalid_argument, "long array entries must fit in DevLong")
+  end
 
   def any({:string_array, strings}) do
     if Enum.all?(strings, &valid_text?/1),
@@ -52,7 +59,8 @@ defmodule TangoGleam.Scalar do
     with {:ok, {tag, _, raw}} <- input(value), do: {:ok, {tag, raw}}
   end
 
-  def input({:string_array, _}), do: error(:unsupported, "only scalar attributes are supported")
+  def input({kind, _}) when kind in [:long_array, :string_array],
+    do: error(:unsupported, "only scalar attributes are supported")
 
   def input({:long_string_array, _, _}),
     do: error(:unsupported, "only scalar attributes are supported")
@@ -80,6 +88,11 @@ defmodule TangoGleam.Scalar do
   def from_any(:null, _), do: {:ok, :void}
   def from_any({:string, _}, value), do: from_any(:string, value)
   def from_any({:alias, _, _, type}, value), do: from_any(type, value)
+
+  def from_any({:sequence, :long, _} = type, %{type: :dev_var_long_array, value: longs}),
+    do: from_any(type, longs)
+
+  def from_any({:sequence, :long, _}, longs) when is_list(longs), do: {:ok, {:long_array, longs}}
 
   def from_any({:sequence, {:string, _}, _} = type, %{type: :dev_var_string_array, value: strings}),
       do: from_any(type, strings)

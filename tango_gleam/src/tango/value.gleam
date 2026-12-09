@@ -16,6 +16,7 @@ pub type Value {
   Float32(Float)
   Float64(Float)
   Text(String)
+  LongArray(List(Int))
   StringArray(List(String))
   LongStringArray(longs: List(Int), strings: List(String))
 }

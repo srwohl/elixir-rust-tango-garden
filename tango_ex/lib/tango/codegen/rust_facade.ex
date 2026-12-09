@@ -307,7 +307,7 @@ defmodule Tango.Codegen.RustFacade do
 
     use tango_types::canonical::ProjectError;
     use tango_types::generated::*;
-    use crate::server::*;
+    use super::server::*;
 
     /// Map a canonical lift/projection failure to a Tango `DevFailed`. A device that
     /// implements one canonical method is served over every wire version; when a

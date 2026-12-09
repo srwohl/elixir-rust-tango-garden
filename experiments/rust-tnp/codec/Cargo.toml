@@ -1,0 +1,11 @@
+[package]
+name = "tango-tnp"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Sans-I/O codec and sessions for the Tango TNP/1 pilot profile."
+
+[dependencies]
+tango-cdr = { path = "../../../rust/tango-cdr" }
+tango-types = { path = "../../../rust/tango-types" }
+thiserror = "2"

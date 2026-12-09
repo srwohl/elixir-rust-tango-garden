@@ -1501,6 +1501,7 @@ defmodule Tango.CDR do
   def cmd_arg_code(:dev_ushort), do: 6
   def cmd_arg_code(:dev_ulong), do: 7
   def cmd_arg_code(:dev_string), do: 8
+  def cmd_arg_code(:dev_var_long_array), do: 11
   def cmd_arg_code(:dev_state), do: 19
   def cmd_arg_code(:dev_uchar), do: 22
   def cmd_arg_code(:dev_long64), do: 23

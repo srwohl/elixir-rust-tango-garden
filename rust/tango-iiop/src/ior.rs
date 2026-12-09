@@ -1,6 +1,6 @@
 //! IOR / corbaloc parsing — turns the opaque `"IOR:..."` a Tango device hands
 //! out (or an IIOP `corbaloc:` address) into "connect to host:port and
-//! address object_key". Mirrors `tango_ex/lib/tango/ior.ex` exactly.
+//! address object_key" using CORBA's interoperable object reference format.
 //!
 //! Wire shape (a CDR encapsulation; each encapsulation begins with a 1-byte
 //! byte-order flag, alignment relative to its own offset 0):

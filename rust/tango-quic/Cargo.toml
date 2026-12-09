@@ -1,0 +1,18 @@
+[package]
+name = "tango-quic"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.88"
+publish.workspace = true
+description = "Native QUIC byte streams for the Tango transport layer."
+
+[dependencies]
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23.35", default-features = false, features = ["ring", "std"] }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "time"] }
+
+[dev-dependencies]
+rcgen = { version = "0.13.2", default-features = false, features = ["ring"] }
+
+tokio = { version = "1", features = ["macros", "sync"] }

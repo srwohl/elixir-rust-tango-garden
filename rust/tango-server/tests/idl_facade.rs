@@ -1,45 +1,48 @@
-//! The facade payoff (docs/13): a device implements the *canonical* method once,
-//! and the generated `Facade<D>` wrapper answers every versioned wire operation by
-//! lifting the request in and projecting the reply out. One `MyDev` — canonical —
-//! is dispatched across read / write / write_read / command over several Device
-//! versions, and each adapts to the right carrier (proven against oracle fixtures).
+//! The generated `Facade<D>` answers versioned wire operations by lifting
+//! requests and projecting replies. These tests use Rust-built carriers to
+//! check read, write, write-read, and command dispatch across Device versions.
 
-use std::path::Path;
-
-use serde_json::Value;
-use tango_cdr::{Cdr, CdrReader, CdrWriter};
-use tango_server_api::facade::{Facade, TangoDevice};
-use tango_server_api::server::{dispatch_Device, dispatch_Device_4, dispatch_Device_5, Dispatch};
+use tango_cdr::{Cdr, CdrWriter};
+use tango_server::idl::facade::{Facade, TangoDevice};
+use tango_server::idl::server::{dispatch_Device, dispatch_Device_4, dispatch_Device_5, Dispatch};
 use tango_types::canonical::{
-    lift_AttributeValue_4, lift_AttributeValue_5, project_AttributeValue_4, Attribute,
-    AttributeConfig,
+    lift_AttributeValue_4, lift_AttributeValue_5, Attribute, AttributeConfig,
 };
 use tango_types::generated::{
-    AttributeValue_4, AttributeValue_5, ClntIdent, DevFailed, DevSource, TangoAny,
+    AttrDataFormat, AttrQuality, AttrValUnion, AttributeDim, AttributeValue_4, AttributeValue_5,
+    ClntIdent, DevFailed, DevSource, TangoAny, TimeVal,
 };
 
-fn fixture_bytes(name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/fixtures.json");
-    let raw = std::fs::read_to_string(&path).expect("read fixtures.json — run gen_rust.exs first");
-    let arr = match serde_json::from_str(&raw).expect("fixtures.json is valid JSON") {
-        Value::Array(a) => a,
-        _ => panic!("fixtures.json must be a JSON array"),
-    };
-    let hex = arr
-        .iter()
-        .find(|f| f["name"].as_str() == Some(name))
-        .unwrap_or_else(|| panic!("fixture {name} not found"))["hex"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect()
+fn attribute_4() -> AttributeValue_4 {
+    AttributeValue_4 {
+        value: AttrValUnion::ATT_DOUBLE(vec![-3.25, 7.5]),
+        quality: AttrQuality::ATTR_VALID,
+        data_format: AttrDataFormat::SPECTRUM,
+        time: TimeVal {
+            tv_sec: 100,
+            tv_usec: 42,
+            tv_nsec: 0,
+        },
+        name: "x".into(),
+        r_dim: AttributeDim { dim_x: 2, dim_y: 0 },
+        w_dim: AttributeDim { dim_x: 0, dim_y: 0 },
+        err_list: Vec::new(),
+    }
 }
 
-fn decode<T: Cdr>(bytes: &[u8]) -> T {
-    T::cdr_decode(&mut CdrReader::new(bytes)).expect("decode")
+fn attribute_5() -> AttributeValue_5 {
+    let av = attribute_4();
+    AttributeValue_5 {
+        value: av.value,
+        quality: av.quality,
+        data_format: av.data_format,
+        data_type: 5, // DEV_DOUBLE
+        time: av.time,
+        name: av.name,
+        r_dim: av.r_dim,
+        w_dim: av.w_dim,
+        err_list: av.err_list,
+    }
 }
 
 fn encode<T: Cdr>(v: &T) -> Vec<u8> {
@@ -51,9 +54,7 @@ fn encode<T: Cdr>(v: &T) -> Vec<u8> {
 // The device's canned canonical value: a `_5`-lifted attribute (so `data_type` is
 // resolved and it projects cleanly both up to _5 and down to _4).
 fn canned() -> Attribute {
-    lift_AttributeValue_5(&decode::<AttributeValue_5>(&fixture_bytes(
-        "AttributeValue_5",
-    )))
+    lift_AttributeValue_5(&attribute_5())
 }
 
 // A canonical device implementing every verb once, in canonical terms only.
@@ -106,7 +107,7 @@ fn one_canonical_impl_answers_both_read_versions() {
     let body = read_request_body();
 
     // Device_5: canonical -> AttributeValue_5 (identity, canned was lifted from _5).
-    let av5 = decode::<AttributeValue_5>(&fixture_bytes("AttributeValue_5"));
+    let av5 = attribute_5();
     assert_eq!(
         dispatch_Device_5(&mut dev, "read_attributes_5", &body),
         Dispatch::Reply(encode(&vec![av5]))
@@ -114,7 +115,7 @@ fn one_canonical_impl_answers_both_read_versions() {
 
     // Device_4: the SAME device projects canonical -> AttributeValue_4 (drops the
     // _5-only data_type). Implement read_attribute once, both versions answered.
-    let av4 = project_AttributeValue_4(&canned()).expect("canned projects down to _4");
+    let av4 = attribute_4();
     assert_eq!(
         dispatch_Device_4(&mut dev, "read_attributes_4", &body),
         Dispatch::Reply(encode(&vec![av4]))
@@ -124,7 +125,7 @@ fn one_canonical_impl_answers_both_read_versions() {
 #[test]
 fn write_lifts_the_carrier_into_the_canonical_method() {
     let mut dev = Facade(MyDev);
-    let av4 = decode::<AttributeValue_4>(&fixture_bytes("AttributeValue_4"));
+    let av4 = attribute_4();
     // write_attributes_4 lifts each AttributeValue_4 into `write_attribute` and
     // replies with an empty body (void op).
     assert_eq!(
@@ -136,7 +137,7 @@ fn write_lifts_the_carrier_into_the_canonical_method() {
 #[test]
 fn write_read_lifts_in_and_projects_out() {
     let mut dev = Facade(MyDev);
-    let av4 = decode::<AttributeValue_4>(&fixture_bytes("AttributeValue_4"));
+    let av4 = attribute_4();
     // write_read_attributes_4 lifts the input, `write_read_attribute` echoes it,
     // and it projects back to AttributeValue_4 — a round trip through canonical.
     assert_eq!(
@@ -172,9 +173,7 @@ fn command_passes_tango_any_through_the_canonical_method() {
 struct Dev4Only;
 impl TangoDevice for Dev4Only {
     fn read_attribute(&mut self, _name: &str) -> Result<Attribute, DevFailed> {
-        Ok(lift_AttributeValue_4(&decode::<AttributeValue_4>(
-            &fixture_bytes("AttributeValue_4"),
-        )))
+        Ok(lift_AttributeValue_4(&attribute_4()))
     }
     fn read_attribute_config(&mut self, _name: &str) -> Result<AttributeConfig, DevFailed> {
         unimplemented!("not exercised here")

@@ -1,10 +1,8 @@
-//! Proofs for the interop/robustness fixes to the hand-written runtime — the
-//! cases the differential (which only feeds well-formed oracle bytes back in)
-//! structurally *cannot* reach:
+//! Regressions for CDR fault tolerance and wire interoperability:
 //!
 //!   * fault tolerance — hostile / truncated input is a typed `DecodeError`,
 //!     never a panic, and an over-large length prefix is rejected before it can
-//!     allocate (a DoS guard);
+//!     allocate (a DoS guard). Named round-trips also reject trailing bytes;
 //!   * `Any` TypeCode robustness — decode discriminates on the repo id, so a
 //!     TypeCode that is *not* byte-identical to ours (a foreign encoder's `name`)
 //!     still resolves to the right carrier;
@@ -12,9 +10,23 @@
 //!     differ from the little-endian encoding.
 
 use tango_cdr::{any_repo_id, ByteOrder, Cdr, CdrReader, CdrWriter, DecodeError};
-use tango_types::generated::{AttributeDim, TangoAny};
+use tango_types::generated::{roundtrip, AttributeDim, TangoAny};
 
 // ---- fault tolerance: no panic on hostile input ---------------------------
+
+#[test]
+fn named_roundtrip_requires_full_consumption() {
+    // AttributeDim: two little-endian i32s, 0x0102_0304 and -2.
+    let bytes = [0x04, 0x03, 0x02, 0x01, 0xfe, 0xff, 0xff, 0xff];
+    assert_eq!(roundtrip("AttributeDim", &bytes), Some(Ok(bytes.to_vec())));
+
+    let mut with_trailer = bytes.to_vec();
+    with_trailer.push(0);
+    assert_eq!(
+        roundtrip("AttributeDim", &with_trailer),
+        Some(Err(DecodeError::TrailingBytes { unconsumed: 1 }))
+    );
+}
 
 #[test]
 fn truncated_scalar_is_a_typed_error() {

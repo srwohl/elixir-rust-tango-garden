@@ -1,13 +1,10 @@
-//! The connection actor (docs/18 axis 3 §1): one tokio task per remote
-//! `(host, port)` endpoint, owning the `TcpStream` and the sans-io
-//! [`ClientConnection`]. Requests arrive on an mpsc channel carrying the
-//! object key/operation/body and a `oneshot` reply sender; the select loop
-//! feeds socket bytes to `handle_input` and resolves oneshots by
-//! `request_id`, so many concurrent `invoke`s multiplex over one TCP
-//! connection exactly the way GIOP intends. [`crate::registry`] is what
-//! makes two proxies to the same endpoint share one of these actors
-//! (docs/18 decision 7); this module knows nothing about sharing, only
-//! about running one connection.
+//! The connection actor (docs/18 axis 3 §1): one Tokio task per stream,
+//! owning it and the sans-io [`ClientConnection`]. Requests arrive on an
+//! mpsc channel carrying the object key/operation/body and a `oneshot`
+//! reply sender; the select loop feeds bytes to `handle_input` and resolves
+//! oneshots by `request_id`, multiplexing concurrent `invoke`s over the
+//! stream. [`crate::registry`] makes two TCP proxies to the same endpoint
+//! share an actor (docs/18 decision 7); this module only runs connections.
 
 use std::collections::HashMap;
 use std::io;
@@ -15,12 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 
+use tango_cdr::CdrWriter;
+use tango_giop::connection::{ClientConnection, ConnectionError, Event, Reply};
 use tango_giop::giop;
-use tango_iiop::connection::{ClientConnection, ConnectionError, Event, Reply};
 
 /// Depth of the per-actor command queue. Generous rather than tuned: backs
 /// up only if a caller enqueues faster than one connection's round-trips
@@ -55,10 +53,15 @@ pub enum InvokeError {
     ActorGone,
 }
 
+pub(crate) enum RequestBody {
+    Encoded(Vec<u8>),
+    Encode(Box<dyn FnOnce(&mut CdrWriter) + Send>),
+}
+
 struct Command {
     object_key: Vec<u8>,
     operation: String,
-    body: Vec<u8>,
+    body: RequestBody,
     reply: oneshot::Sender<Result<Reply, InvokeError>>,
 }
 
@@ -84,6 +87,15 @@ struct Command {
 pub(crate) struct ConnectionHandleInner {
     tx: mpsc::Sender<Command>,
     alive: Arc<AtomicBool>,
+    abort_on_drop: Option<tokio::task::AbortHandle>,
+}
+
+impl Drop for ConnectionHandleInner {
+    fn drop(&mut self) {
+        if let Some(task) = &self.abort_on_drop {
+            task.abort();
+        }
+    }
 }
 
 /// A cheap, clonable handle to a shared per-endpoint connection actor.
@@ -106,26 +118,51 @@ impl ConnectionHandle {
                     format!("connect to {host}:{port} timed out after {CONNECT_TIMEOUT:?}"),
                 )
             })??;
-        let (tx, rx) = mpsc::channel(COMMAND_QUEUE_DEPTH);
-        let alive = Arc::new(AtomicBool::new(true));
-        tokio::spawn(run(
-            stream,
-            ClientConnection::new(version),
-            rx,
-            Arc::clone(&alive),
-        ));
-        Ok(Self(Arc::new(ConnectionHandleInner { tx, alive })))
+        Ok(Self::spawn(stream, ClientConnection::new(version), false))
     }
 
-    /// Invoke `operation` on `object_key` and await its reply. Many `invoke`
-    /// calls — on this handle or any clone of it — may be in flight at once;
-    /// each gets its own `request_id` and its own reply, matched by the
-    /// actor regardless of the order replies arrive on the wire.
+    /// Run a private actor on an already-connected stream. A cancelled
+    /// identity probe must not leave the actor waiting for a reply indefinitely.
+    #[cfg(feature = "giop-quic")]
+    pub(crate) fn from_stream(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        conn: ClientConnection,
+    ) -> Self {
+        Self::spawn(stream, conn, true)
+    }
+
+    fn spawn(
+        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        conn: ClientConnection,
+        abort_on_drop: bool,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel(COMMAND_QUEUE_DEPTH);
+        let alive = Arc::new(AtomicBool::new(true));
+        let task = tokio::spawn(run(stream, conn, rx, Arc::clone(&alive)));
+        Self(Arc::new(ConnectionHandleInner {
+            tx,
+            alive,
+            abort_on_drop: abort_on_drop.then(|| task.abort_handle()),
+        }))
+    }
+
+    #[cfg(test)]
     pub async fn invoke(
         &self,
         object_key: &[u8],
         operation: &str,
         body: &[u8],
+    ) -> Result<Reply, InvokeError> {
+        self.invoke_request(object_key, operation, RequestBody::Encoded(body.to_vec()))
+            .await
+    }
+
+    /// Concurrent requests are matched by `request_id` regardless of reply order.
+    pub(crate) async fn invoke_request(
+        &self,
+        object_key: &[u8],
+        operation: &str,
+        body: RequestBody,
     ) -> Result<Reply, InvokeError> {
         let (reply_tx, reply_rx) = oneshot::channel();
         self.0
@@ -133,7 +170,7 @@ impl ConnectionHandle {
             .send(Command {
                 object_key: object_key.to_vec(),
                 operation: operation.to_string(),
-                body: body.to_vec(),
+                body,
                 reply: reply_tx,
             })
             .await
@@ -153,6 +190,11 @@ impl ConnectionHandle {
         self.0.alive.load(Ordering::Acquire)
     }
 
+    #[cfg(feature = "giop-quic")]
+    pub(crate) fn same_actor(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub(crate) fn from_inner(inner: Arc<ConnectionHandleInner>) -> Self {
         Self(inner)
     }
@@ -163,7 +205,7 @@ impl ConnectionHandle {
 /// once every handle has dropped), so [`ConnectionHandle::is_alive`] is
 /// reliable regardless of which of `run_inner`'s several `return`s fired.
 async fn run(
-    stream: TcpStream,
+    stream: impl AsyncRead + AsyncWrite + Unpin,
     conn: ClientConnection,
     rx: mpsc::Receiver<Command>,
     alive: Arc<AtomicBool>,
@@ -172,12 +214,12 @@ async fn run(
     alive.store(false, Ordering::Release);
 }
 
-/// The actor body: a single task owning the socket and the sans-io core,
-/// multiplexing commands in against replies out until the socket dies or
+/// The actor body: a single task owning the stream and the sans-io core,
+/// multiplexing commands in against replies out until the stream dies or
 /// every [`ConnectionHandle`] referencing it has been dropped (the mpsc
 /// channel closing is that signal).
 async fn run_inner(
-    mut stream: TcpStream,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
     mut conn: ClientConnection,
     mut rx: mpsc::Receiver<Command>,
 ) {
@@ -190,7 +232,10 @@ async fn run_inner(
             cmd = rx.recv(), if !rx_closed => {
                 match cmd {
                     Some(cmd) => {
-                        let request_id = conn.submit_request(&cmd.object_key, &cmd.operation, &cmd.body);
+                        let request_id = match cmd.body {
+                            RequestBody::Encoded(bytes) => conn.submit_request(&cmd.object_key, &cmd.operation, &bytes),
+                            RequestBody::Encode(encode) => conn.submit_request_with(&cmd.object_key, &cmd.operation, encode),
+                        };
                         pending.insert(request_id, cmd.reply);
                         if let Err(e) = flush(&mut stream, &mut conn).await {
                             fail_all(pending, InvokeError::Io(e.to_string()));
@@ -248,11 +293,14 @@ async fn run_inner(
     }
 }
 
-async fn flush(stream: &mut TcpStream, conn: &mut ClientConnection) -> io::Result<()> {
+async fn flush(
+    stream: &mut (impl AsyncWrite + Unpin),
+    conn: &mut ClientConnection,
+) -> io::Result<()> {
     while let Some(bytes) = conn.poll_transmit() {
         stream.write_all(&bytes).await?;
     }
-    Ok(())
+    stream.flush().await
 }
 
 fn fail_all(pending: HashMap<u32, oneshot::Sender<Result<Reply, InvokeError>>>, err: InvokeError) {

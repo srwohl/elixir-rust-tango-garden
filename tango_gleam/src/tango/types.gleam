@@ -14,6 +14,7 @@ pub type ValueType {
   Float32
   Float64
   Text
+  LongArray
   StringArray
   LongStringArray
 }

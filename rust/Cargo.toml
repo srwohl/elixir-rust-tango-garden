@@ -5,12 +5,15 @@ members = [
     "tango-types",
     "tango-giop",
     "tango-iiop",
-    "tango-server-api",
+    "tango-quic",
+
+
     "tango-client",
     "tango-zmq-events",
     "tango-webview",
     "tango-pump",
     "tango-server",
+    "tango-server-macros",
 ]
 
 [workspace.package]

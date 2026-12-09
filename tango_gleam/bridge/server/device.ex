@@ -16,7 +16,10 @@ defmodule TangoGleam.Server.Device do
       port not in 0..65_535 ->
         invalid("port must be 0–65535")
 
-      Enum.any?(attributes, &(elem(&1, 2) in [:void, :string_array, :long_string_array])) ->
+      Enum.any?(
+        attributes,
+        &(elem(&1, 2) in [:void, :long_array, :string_array, :long_string_array])
+      ) ->
         invalid("attributes must have a scalar type")
 
       not valid_names?(commands, ~w(state status init)) ->

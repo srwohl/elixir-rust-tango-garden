@@ -1,37 +1,33 @@
-//! `DeviceProxy` — the async client entry point, mirroring
-//! `Tango.DeviceProxy.new/2` and normal Tango usage. This pass builds the
-//! pure, unit-testable construction seam: address-form dispatch (`IOR:` /
-//! `corbaloc:iiop:` / a device name), `TANGO_HOST` discovery, and the
-//! IDL-version guard ops use to gate themselves. The op matrix
-//! (`command_inout`, `read_attributes_5`, ...) and the actual `DbImportDevice`
-//! name-resolution call are follow-ups — the latter needs the `DbDevImportInfo`
-//! `Any` decode, not yet built (docs/17 T10 design notes).
+//! Async device proxy, from a direct address or through Tango Database discovery.
 
 use std::io;
+#[cfg(feature = "giop-quic")]
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, OnceCell};
+#[cfg(feature = "giop-quic")]
+use tokio::time::Instant;
 
+use tango_giop::connection::Reply;
 use tango_giop::giop;
-use tango_iiop::connection::Reply;
+#[cfg(feature = "giop-quic")]
+use tango_giop::quic;
 use tango_iiop::ior::{self, IiopProfile, IorError};
 use tango_types::generated::DevSource;
 
 use crate::admin::{AdminDevice, AdminError};
-use crate::connection::{self, ConnectionHandle};
+use crate::connection::{self, ConnectionHandle, RequestBody};
 use crate::db::{Database, DbError};
 use crate::registry;
 use crate::tango_host::{self, TangoHostError};
 
-/// Every modern cppTango device is >= 5; matches `Tango.DeviceProxy`'s
-/// `@default_idl_version`.
+/// Fallback for modern cppTango devices when no interface version is advertised.
 const DEFAULT_IDL_VERSION: u8 = 5;
 
-/// A client handle to a Tango device. Construction is pure and synchronous
-/// for the `IOR:`/`corbaloc:iiop:` forms; a device name additionally needs
-/// the Database (`new` is `async fn` throughout for that reason, even where
-/// today's scaffold never actually awaits).
+/// A client handle to a Tango device. `IOR:` and `corbaloc:iiop:` proxies
+/// connect lazily; resolving a device name first queries the Database.
 #[derive(Debug, Clone)]
 pub struct DeviceProxy {
     pub name: Option<String>,
@@ -44,18 +40,7 @@ pub struct DeviceProxy {
     // corbaloc with no IOR to read a version from); `idl_version()` applies
     // the "assume >= 5" fallback real Tango clients use.
     idl_version: Option<u8>,
-    // This proxy's own claim on the shared per-endpoint connection actor
-    // (docs/18 decision 7), held for as long as this `DeviceProxy` is —
-    // matching cppTango's own model (a `DeviceProxy` keeps its connection
-    // open for the object's lifetime, not just for one call). Populated
-    // lazily on first use and reused by every later call *on this proxy*;
-    // separate from the registry's own `Weak` sharing, which is what lets a
-    // second proxy (or this one, after eviction) find the same actor.
-    // `Arc`-wrapped so `Clone`ing a `DeviceProxy` shares one cache slot
-    // rather than each clone re-resolving independently. See
-    // `connection_handle` for why this must not be held across the network
-    // round trip itself, only across the (cheap) cache check/populate.
-    conn: Arc<Mutex<Option<ConnectionHandle>>>,
+    conn: ProxyConnection,
     // This device's admin device, resolved once and reused for this
     // proxy's whole lifetime — cppTango's own model exactly
     // (`DeviceProxy::check_connect_adm_device`'s mutex-guarded
@@ -87,14 +72,44 @@ pub struct DeviceProxy {
     source: Arc<AtomicU8>,
 }
 
+/// The transport used for this proxy's device operations (not for Database
+/// discovery or legacy event subscriptions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectedTransport {
+    GiopQuic,
+    Iiop,
+}
+
+#[derive(Debug, Clone)]
+enum ProxyConnection {
+    /// A lazily acquired registry handle, held for the proxy's lifetime and
+    /// shared by its clones. Eviction lets the next call reconnect.
+    Tcp(Arc<Mutex<Option<ConnectionHandle>>>),
+    /// An explicit connection that is never added to the registry or replaced.
+    #[cfg(feature = "giop-quic")]
+    Preconnected(ConnectionHandle, SelectedTransport),
+    /// A negotiated, verified QUIC target. A later call can reconnect to it
+    /// after idle disconnect without rediscovery or changing transport.
+    #[cfg(feature = "giop-quic")]
+    NegotiatedQuic(Arc<crate::negotiation::QuicConnection>),
+}
+
+impl ProxyConnection {
+    fn tcp() -> Self {
+        Self::Tcp(Arc::new(Mutex::new(None)))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum NewError {
     Ior(IorError),
     TangoHost(TangoHostError),
     /// The IOR carried no `TAG_INTERNET_IOP` profile to connect to.
     NoIiopProfile,
-    /// Device-name resolution through the Database (`DbImportDevice`) failed.
+    /// Device-name lookup through the Database failed.
     Import(DbError),
+    #[cfg(feature = "giop-quic")]
+    Negotiation(Arc<crate::NegotiationError>),
 }
 
 impl From<IorError> for NewError {
@@ -126,15 +141,25 @@ pub struct VersionError {
 impl DeviceProxy {
     /// Build a proxy from a stringified IOR, an IIOP corbaloc, or a device
     /// name/alias resolved through the Tango Database (`TANGO_HOST` env var,
-    /// falling back to `/etc/tangorc`).
+    /// falling back to `/etc/tangorc`). With the `giop-quic` feature, name
+    /// lookups prefer negotiated GIOP/QUIC and load a trusted CA bundle from
+    /// `TANGO_QUIC_CA` if a QUIC endpoint is offered. Direct addresses and
+    /// legacy fallback use the standard IIOP path.
     pub async fn new(address: &str) -> Result<Self, NewError> {
-        if address.starts_with("IOR:") {
-            return Self::from_ior_str(address);
-        }
-        if address.starts_with("corbaloc:iiop:") {
-            return Self::from_corbaloc_str(address);
+        if let Some(direct) = Self::direct_address(address) {
+            return direct;
         }
         Self::new_by_name(address).await
+    }
+
+    fn direct_address(address: &str) -> Option<Result<Self, NewError>> {
+        if address.starts_with("IOR:") {
+            Some(Self::from_ior_str(address))
+        } else if address.starts_with("corbaloc:iiop:") {
+            Some(Self::from_corbaloc_str(address))
+        } else {
+            None
+        }
     }
 
     /// Build a proxy directly from a stringified IOR (no Database lookup).
@@ -159,13 +184,85 @@ impl DeviceProxy {
         Ok(Self::from_profile(profile, String::new(), None, None))
     }
 
-    /// Resolve `name` through the `TANGO_HOST` Database's `DbImportDevice`,
-    /// then build the proxy from the returned IOR.
+    /// Open a direct IPv4 QUIC connection with an explicit object key,
+    /// using GIOP 1.2 and assuming `Device_5`. TLS verifies the peer IP SAN
+    /// against the supplied roots and negotiates `tango-giop/1`.
+    ///
+    /// `deadline` bounds connection setup, not subsequent Tango calls.
+    /// This connection bypasses the TCP registry and is never reconnected.
+    /// If it fails, call this constructor again for a new proxy.
+    #[cfg(feature = "giop-quic")]
+    pub async fn connect_giop_quic(
+        addr: SocketAddr,
+        object_key: Vec<u8>,
+        roots: impl IntoIterator<Item = tango_quic::CertificateDer<'static>>,
+        deadline: Instant,
+    ) -> Result<Self, tango_quic::Error> {
+        let client = tango_quic::Client::new_network(quic::ALPN, roots)?;
+        let stream = client.connect(addr, deadline).await?;
+        Ok(Self::from_quic_stream(addr, object_key, stream))
+    }
+
+    #[cfg(feature = "giop-quic")]
+    pub(crate) fn from_quic_stream(
+        addr: SocketAddr,
+        object_key: Vec<u8>,
+        stream: tango_quic::ByteStream,
+    ) -> Self {
+        let version = quic::VERSION;
+        Self {
+            name: None,
+            type_id: "IDL:Tango/Device_5:1.0".into(),
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            version: (version.major, version.minor),
+            object_key,
+            idl_version: Some(5),
+            conn: ProxyConnection::Preconnected(
+                ConnectionHandle::from_stream(stream, quic::client_connection()),
+                SelectedTransport::GiopQuic,
+            ),
+            admin: Arc::new(OnceCell::new()),
+            resolved_name: Arc::new(OnceCell::new()),
+            source: Arc::new(AtomicU8::new(DevSource::CACHE_DEV as u8)),
+        }
+    }
+
+    #[cfg(feature = "giop-quic")]
+    pub(crate) fn pin_connection(&mut self, handle: ConnectionHandle) {
+        self.conn = ProxyConnection::Preconnected(handle, SelectedTransport::Iiop);
+    }
+
+    #[cfg(feature = "giop-quic")]
+    pub(crate) fn allow_quic_reconnect(
+        &mut self,
+        client: tango_quic::Client,
+        endpoint: quic::Endpoint,
+        name: String,
+    ) {
+        let ProxyConnection::Preconnected(handle, SelectedTransport::GiopQuic) = &self.conn else {
+            unreachable!("reconnect is configured only for a verified QUIC connection");
+        };
+        self.conn = ProxyConnection::NegotiatedQuic(Arc::new(
+            crate::negotiation::QuicConnection::new(client, endpoint, name, handle.clone()),
+        ));
+    }
+
+    fn configured_database() -> Result<Database, NewError> {
+        let (host, port) = tango_host::tango_host()?;
+        Database::from_corbaloc(&host, port)
+    }
+
     async fn new_by_name(name: &str) -> Result<Self, NewError> {
-        let (database_host, database_port) = tango_host::tango_host()?;
-        let db = Database::from_corbaloc(&database_host, database_port)?;
-        let ior = db.import_device(name).await?;
-        let mut dev = Self::from_ior_str(&ior)?;
+        let db = Self::configured_database()?;
+        #[cfg(feature = "giop-quic")]
+        return crate::negotiation::connect_default(&db, name).await;
+        #[cfg(not(feature = "giop-quic"))]
+        Self::from_named_ior(&db.import_device(name).await?, name)
+    }
+
+    pub(crate) fn from_named_ior(ior: &str, name: &str) -> Result<Self, NewError> {
+        let mut dev = Self::from_ior_str(ior)?;
         dev.name = Some(name.to_string());
         Ok(dev)
     }
@@ -184,7 +281,7 @@ impl DeviceProxy {
             version: profile.version,
             object_key: profile.object_key,
             idl_version,
-            conn: Arc::new(Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: Arc::new(OnceCell::new()),
             resolved_name: Arc::new(OnceCell::new()),
             source: Arc::new(AtomicU8::new(DevSource::CACHE_DEV as u8)),
@@ -212,7 +309,18 @@ impl DeviceProxy {
         self.source.store(source as u8, Ordering::Relaxed);
     }
 
-    /// The `{host, port}` an IIOP/GIOP transport will connect to.
+    /// The transport selected for device RPCs, for diagnostics or display.
+    pub fn transport(&self) -> SelectedTransport {
+        match &self.conn {
+            ProxyConnection::Tcp(_) => SelectedTransport::Iiop,
+            #[cfg(feature = "giop-quic")]
+            ProxyConnection::Preconnected(_, transport) => *transport,
+            #[cfg(feature = "giop-quic")]
+            ProxyConnection::NegotiatedQuic(_) => SelectedTransport::GiopQuic,
+        }
+    }
+
+    /// This device's network endpoint (TCP for IIOP, UDP for QUIC).
     pub fn endpoint(&self) -> (&str, u16) {
         (&self.host, self.port)
     }
@@ -241,10 +349,10 @@ impl DeviceProxy {
     /// The op-matrix choke point (docs/18 decision 5): every `ops/` file
     /// calls this and nothing else — no op file touches a connection or
     /// does its own version-gating. `encode args → invoke(op, body,
-    /// min_idl_version) → decode reply`, with the connection actor shared
-    /// across every proxy pointed at the same endpoint (decision 7, via
-    /// [`registry::handle_for`]) *and* persisted across every call on *this*
-    /// proxy (`self.conn` — see its field doc: this is what lets a chain of
+    /// min_idl_version) → decode reply`. For TCP the connection actor is
+    /// shared across proxies pointed at the same endpoint (decision 7, via
+    /// [`registry::handle_for`]) and held across calls by this proxy
+    /// (`self.conn` — this is what lets a chain of
     /// calls, e.g. `DeviceProxy::lock`'s name lookup + admin lookup +
     /// `LockDevice`, land on the same physical connection, which some Tango
     /// server-side state — the admin device's per-connection client
@@ -255,37 +363,68 @@ impl DeviceProxy {
         operation: &str,
         body: &[u8],
     ) -> Result<Reply, InvokeError> {
+        self.invoke_request(
+            min_idl_version,
+            operation,
+            RequestBody::Encoded(body.to_vec()),
+        )
+        .await
+    }
+
+    pub(crate) async fn invoke_request(
+        &self,
+        min_idl_version: u8,
+        operation: &str,
+        body: RequestBody,
+    ) -> Result<Reply, InvokeError> {
         self.require_version(min_idl_version)
             .map_err(InvokeError::Version)?;
         let handle = self
             .connection_handle()
             .await
             .map_err(|e| InvokeError::Io(e.to_string()))?;
-        match handle.invoke(&self.object_key, operation, body).await {
+        match handle
+            .invoke_request(&self.object_key, operation, body)
+            .await
+        {
             Ok(reply) => check_reply_status(reply),
             Err(e) => {
-                // A connection-level failure (peer gone, actor died from an
-                // idle sibling call's error, ...) invalidates the cache: the
-                // *next* call reconnects instead of repeatedly handing back
-                // a handle to a dead actor. Not a transparent retry of
-                // *this* call — docs/18's connection.rs already names that
-                // as a deliberate follow-up
-                // (`set/get_transparency_reconnection`), not bundled in here.
-                self.conn.lock().await.take();
+                match &self.conn {
+                    ProxyConnection::Tcp(cache) => {
+                        // Evict for the *next* call, not a retry of this one.
+                        cache.lock().await.take();
+                    }
+                    #[cfg(feature = "giop-quic")]
+                    ProxyConnection::Preconnected(..) => {}
+                    #[cfg(feature = "giop-quic")]
+                    ProxyConnection::NegotiatedQuic(connection) => {
+                        connection.discard(&handle).await
+                    }
+                }
                 Err(InvokeError::Connection(e))
             }
         }
     }
 
-    /// This proxy's cached connection handle, resolving and caching it on
-    /// first use. The lock is only ever held across the cheap "is it
-    /// already cached" check (and, once per proxy, the connect itself) —
-    /// never across `handle.invoke()`'s network round trip — so concurrent
-    /// calls on one proxy still pipeline over the shared connection instead
-    /// of serializing through this mutex.
+    /// Get the pinned handle or ensure the selected transport has a live actor.
+    /// A peer can close the socket while the proxy is idle. Check liveness
+    /// before sending so the next invocation doesn't use the dead actor.
+    /// The cache lock never spans invocation.
     async fn connection_handle(&self) -> io::Result<ConnectionHandle> {
-        let mut guard = self.conn.lock().await;
-        if let Some(handle) = guard.as_ref() {
+        let cache = match &self.conn {
+            ProxyConnection::Tcp(cache) => cache,
+            #[cfg(feature = "giop-quic")]
+            ProxyConnection::Preconnected(handle, _) => return Ok(handle.clone()),
+            #[cfg(feature = "giop-quic")]
+            ProxyConnection::NegotiatedQuic(connection) => {
+                return connection
+                    .handle()
+                    .await
+                    .map_err(|error| io::Error::other(format!("reconnect GIOP/QUIC: {error:?}")));
+            }
+        };
+        let mut guard = cache.lock().await;
+        if let Some(handle) = guard.as_ref().filter(|handle| handle.is_alive()) {
             return Ok(handle.clone());
         }
         let version = giop::Version {
@@ -320,7 +459,7 @@ impl DeviceProxy {
     /// proxy's whole lifetime (see the `admin` field doc) — the async
     /// equivalent of cppTango's mutex-guarded `check_connect_adm_device`.
     /// Every `ops/polling.rs`/`locking.rs`/`logging.rs` call goes through
-    /// this, not a fresh `adm_name` + `DeviceProxy::new` each time: before
+    /// this, not a fresh `adm_name` + Database lookup each time: before
     /// this cache existed, checking `is_locked()` cost four sequential
     /// round trips (`_get_name`, `_get_adm_name`, `DbImportDevice`,
     /// `DevLockStatus`) on *every single call* — a serious cost for
@@ -332,7 +471,17 @@ impl DeviceProxy {
         self.admin
             .get_or_try_init(|| async {
                 let name = self.adm_name().await.map_err(AdminError::AdmName)?;
-                let dev = DeviceProxy::new(&name).await.map_err(AdminError::Connect)?;
+                // Keep legacy admin rendezvous on IIOP independently of the
+                // device transport selected for application RPCs.
+                let dev = async {
+                    if let Some(direct) = Self::direct_address(&name) {
+                        return direct;
+                    }
+                    let db = Self::configured_database()?;
+                    Self::from_named_ior(&db.import_device(&name).await?, &name)
+                }
+                .await
+                .map_err(AdminError::Connect)?;
                 Ok(AdminDevice(dev))
             })
             .await
@@ -351,7 +500,7 @@ impl DeviceProxy {
 /// `SYSTEM_EXCEPTION` is CORBA's own exception shape (repo id + minor code +
 /// completion status), vanishingly rare against a Tango peer but still a
 /// typed value, never a panic.
-fn check_reply_status(reply: Reply) -> Result<Reply, InvokeError> {
+pub(crate) fn check_reply_status(reply: Reply) -> Result<Reply, InvokeError> {
     use tango_cdr::Cdr;
     match reply.reply_status {
         giop::NO_EXCEPTION => Ok(reply),
@@ -550,7 +699,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(5),
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
@@ -572,7 +721,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(3),
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
@@ -598,7 +747,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: None,
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
@@ -629,7 +778,7 @@ mod tests {
             version: (1, 0),
             object_key: Vec::new(),
             idl_version: Some(3),
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
@@ -644,6 +793,31 @@ mod tests {
                 actual: 3
             })
         ));
+    }
+
+    #[tokio::test]
+    async fn cached_tcp_handle_is_replaced_after_idle_disconnect() {
+        use std::time::Duration;
+        use tokio::net::TcpListener;
+        use tokio::time::{sleep, timeout};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dev =
+            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{port}/dev/a/1"))
+                .unwrap();
+        let stale = dev.connection_handle().await.unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        drop(stream);
+        timeout(Duration::from_secs(2), async {
+            while stale.is_alive() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the idle actor noticed the peer close");
+
+        assert!(dev.connection_handle().await.unwrap().is_alive());
     }
 
     #[tokio::test]
@@ -693,7 +867,7 @@ mod tests {
             version: (1, 0),
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
@@ -765,7 +939,7 @@ mod tests {
             version: (1, 0),
             object_key: b"sys/tg_test/1".to_vec(),
             idl_version: Some(5),
-            conn: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
+            conn: ProxyConnection::tcp(),
             admin: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             resolved_name: std::sync::Arc::new(tokio::sync::OnceCell::new()),
             source: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(

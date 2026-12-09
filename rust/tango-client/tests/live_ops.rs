@@ -124,11 +124,8 @@ async fn new_resolves_a_device_name_through_tango_host() {
     dev.ping().await.unwrap_or_else(|e| panic!("ping: {e:?}"));
 }
 
-/// Live proof of the Database property reads (docs/18 C3 follow-up):
-/// specifically the `n_values == 0` dummy-placeholder decode
-/// (`db::parse_property_blocks`), which is only trustworthy once checked
-/// against a real Database and not just the wire shape `Tango.Db.Codec`
-/// already proved in Elixir.
+/// Checks the `n_values == 0` dummy-placeholder decode in
+/// `db::parse_property_blocks` against a live Tango Database.
 #[tokio::test]
 async fn get_device_property_round_trips_against_a_live_database() {
     let Some((db_host, db_port, device_name)) = live_env() else {

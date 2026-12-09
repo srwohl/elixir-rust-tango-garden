@@ -129,9 +129,7 @@ defmodule TangoGleam.Server.EventPublisher do
         case Map.fetch(counters, key) do
           {:ok, sequence} ->
             frames = Tango.Event.encode_event(key, sequence, sample)
-            # cppTango leaves one alignment word on the wire for attribute events.
-            [name, order, call, <<_::binary-size(4), body::binary>>] = frames
-            :chumak.send_multipart(st.event.pid, [name, order, call, body])
+            :chumak.send_multipart(st.event.pid, frames)
             Map.put(counters, key, rem(sequence + 1, 4_294_967_296))
 
           :error ->

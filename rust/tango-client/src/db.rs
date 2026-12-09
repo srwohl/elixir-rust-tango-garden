@@ -29,7 +29,7 @@
 
 use std::collections::HashMap;
 
-use tango_types::generated::TangoAny;
+use tango_types::generated::{ErrSeverity, TangoAny};
 
 use crate::device_proxy::{DeviceProxy, InvokeError, NewError};
 
@@ -45,21 +45,56 @@ pub enum DbError {
     /// `DevFailed` from the Database).
     Invoke(InvokeError),
     /// The Database knows this name but no running server currently exports
-    /// it (`DbImportDevice`'s `lvalue[0] == 0` convention).
+    /// it.
     NotExported { name: String },
     /// The reply's `Any` carrier was not the shape this command always
     /// answers with.
     UnexpectedReply(TangoAny),
-    /// The reply was the right `Any` carrier, but its flat string layout
-    /// didn't parse (truncated, or a non-numeric count where the wire
-    /// convention always writes a decimal string).
+    /// The reply had the right `Any` carrier, but its layout or field values
+    /// didn't match the command's wire format.
     MalformedReply(String),
+}
+
+impl DbError {
+    /// Whether the Database definitively rejected a command as unknown.
+    /// Matches the stock PyTango `DevFailed`: exactly one `ERR` entry with
+    /// the case-sensitive reason `API_CommandNotFound`. Description and
+    /// origin are ignored. Empty or mixed stacks and other errors do not match.
+    pub fn is_command_not_found(&self) -> bool {
+        matches!(self, Self::Invoke(InvokeError::DevFailed(failed))
+            if matches!(failed.errors.as_slice(), [error]
+                if error.severity == ErrSeverity::ERR && error.reason == "API_CommandNotFound"))
+    }
 }
 
 impl From<InvokeError> for DbError {
     fn from(e: InvokeError) -> Self {
         DbError::Invoke(e)
     }
+}
+
+/// Registration metadata returned by [`Database::device_info`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbDeviceInfo {
+    pub exported: bool,
+    /// The stored IOR as-is. It may be empty or left over from an earlier export.
+    pub ior: String,
+    pub server: String,
+    pub class: String,
+}
+
+/// A v1 Database lookup result, with the canonical device name even for an
+/// alias lookup. Endpoints are opaque here and retain the Database's order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbDeviceEndpoints {
+    pub device: String,
+    pub exported: bool,
+    pub server: String,
+    pub host: String,
+    pub pid: i32,
+    pub class: String,
+    pub version: String,
+    pub endpoints: Vec<String>,
 }
 
 /// Property values keyed by name (property name, or for an attribute block,
@@ -103,9 +138,18 @@ impl Database {
         DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:{host}:{port}/database")).map(Self)
     }
 
+    pub(crate) fn is_local(&self) -> bool {
+        let (host, _) = self.0.endpoint();
+        host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+    }
+
     /// `DbImportDevice(name) -> IOR string`, the Database's name→endpoint
     /// resolution every `DeviceProxy::new_by_name` call needs.
     pub async fn import_device(&self, name: &str) -> Result<String, DbError> {
+        self.import_device_ior(name).await.map(|(_, ior)| ior)
+    }
+
+    async fn import_device_ior(&self, name: &str) -> Result<(String, String), DbError> {
         let reply = self
             .0
             .command_inout("DbImportDevice", TangoAny::DevString(name.to_string()))
@@ -119,10 +163,70 @@ impl Database {
                 name: name.to_string(),
             });
         }
-        v.svalue
-            .get(1)
-            .cloned()
-            .ok_or(DbError::UnexpectedReply(TangoAny::DevVarLongStringArray(v)))
+        let [device, ior, ..] = v.svalue.as_slice() else {
+            return Err(DbError::UnexpectedReply(TangoAny::DevVarLongStringArray(v)));
+        };
+        Ok((device.clone(), ior.clone()))
+    }
+
+    /// Return the canonical device name and IOR for negotiated legacy fallback.
+    #[cfg(feature = "giop-quic")]
+    pub(crate) async fn import_legacy_device(
+        &self,
+        name: &str,
+    ) -> Result<(String, String), DbError> {
+        let (device, ior) = self.import_device_ior(name).await?;
+        if is_canonical_device_name(&device) {
+            return Ok((device, ior));
+        }
+
+        // Stock PyTango echoes the lowercased input in svalue[0], even for
+        // aliases. Only resolve a literal echoed alias, not a wildcard pattern.
+        if device.is_empty()
+            || device.contains(['/', '*', '\\'])
+            || device.chars().any(|c| c.is_whitespace() || c.is_control())
+            || (!device.eq_ignore_ascii_case(name) && device != name.to_lowercase())
+        {
+            return Err(DbError::MalformedReply(
+                "DbImportDevice: expected a canonical device name or the requested alias".into(),
+            ));
+        }
+        let reply = self
+            .0
+            .command_inout("DbGetAliasDevice", TangoAny::DevString(device))
+            .await?;
+        let TangoAny::DevString(canonical) = reply else {
+            return Err(DbError::UnexpectedReply(reply));
+        };
+        if !is_canonical_device_name(&canonical) {
+            return Err(DbError::MalformedReply(
+                "DbGetAliasDevice: invalid canonical device name".into(),
+            ));
+        }
+        Ok((canonical, ior))
+    }
+
+    /// Discover a device's ordered offers using the v1 negotiation contract.
+    /// `accepts` is sent in order; an empty list requests all schemes.
+    /// Filtered diagnostics are not retained. This never calls `DbImportDevice`.
+    pub async fn import_device_endpoints(
+        &self,
+        name: &str,
+        accepts: &[&str],
+    ) -> Result<DbDeviceEndpoints, DbError> {
+        let mut argin = vec!["negotiation=1".to_string(), format!("device={name}")];
+        if self.is_local() {
+            argin.push("client_host=localhost".to_string());
+        }
+        argin.extend(accepts.iter().map(|scheme| format!("accept={scheme}")));
+        let reply = self
+            .0
+            .command_inout(
+                "DbImportDeviceEndpoints",
+                TangoAny::DevVarStringArray(argin),
+            )
+            .await?;
+        parse_device_endpoints_reply(reply)
     }
 
     // ---- device property --------------------------------------------
@@ -204,13 +308,14 @@ impl Database {
         attributes: &HashMap<String, DbProperties>,
     ) -> Result<(), DbError> {
         let argin = encode_attribute_property_argin(device, attributes);
-        self.0
+        let reply = self
+            .0
             .command_inout(
                 "DbPutDeviceAttributeProperty2",
                 TangoAny::DevVarStringArray(argin),
             )
             .await?;
-        Ok(())
+        expect_void(reply)
     }
 
     /// `DbDeleteDeviceAttributeProperty(device, attribute, names)` — delete
@@ -346,6 +451,29 @@ impl Database {
         Ok(())
     }
 
+    /// `DbGetDeviceInfo(name)` — read registration metadata for a device name
+    /// or alias, including when the device is not currently exported.
+    pub async fn device_info(&self, name: &str) -> Result<DbDeviceInfo, DbError> {
+        let reply = self
+            .0
+            .command_inout("DbGetDeviceInfo", TangoAny::DevString(name.to_string()))
+            .await?;
+        parse_device_info_reply(reply)
+    }
+
+    /// `DbGetDeviceClassList(server)` — list the `(device name, class)` pairs
+    /// registered to a server instance, regardless of export state.
+    pub async fn device_class_list(&self, server: &str) -> Result<Vec<(String, String)>, DbError> {
+        let reply = self
+            .0
+            .command_inout(
+                "DbGetDeviceClassList",
+                TangoAny::DevString(server.to_string()),
+            )
+            .await?;
+        parse_device_class_list(reply)
+    }
+
     /// `DbGetDeviceWideList(filter) -> device names matching the pattern` —
     /// devices *registered* in the Database whose name matches a `*`-wildcard
     /// filter (e.g. `sys/tg_test/*`), whether currently exported/running or
@@ -390,6 +518,199 @@ impl Database {
             .await?;
         Ok(())
     }
+
+    /// `DbExportDeviceEndpoints` — publish a v1 offer in preference order.
+    /// The legacy IOR stays separate and may be empty for a CORBA-free offer.
+    pub async fn export_device_endpoints(
+        &self,
+        name: &str,
+        ior: &str,
+        host: &str,
+        pid: &str,
+        version: &str,
+        endpoints: &[String],
+    ) -> Result<(), DbError> {
+        let mut argin = vec![
+            "negotiation=1".to_string(),
+            format!("device={name}"),
+            format!("host={host}"),
+            format!("pid={pid}"),
+            format!("version={version}"),
+            format!("ior={ior}"),
+        ];
+        argin.extend(
+            endpoints
+                .iter()
+                .map(|endpoint| format!("endpoint={endpoint}")),
+        );
+        let reply = self
+            .0
+            .command_inout(
+                "DbExportDeviceEndpoints",
+                TangoAny::DevVarStringArray(argin),
+            )
+            .await?;
+        expect_void(reply)
+    }
+
+    /// `DbUnExportDevice(name)` — withdraw an export without deleting its registration.
+    pub async fn unexport_device(&self, name: &str) -> Result<(), DbError> {
+        let reply = self
+            .0
+            .command_inout("DbUnExportDevice", TangoAny::DevString(name.to_string()))
+            .await?;
+        expect_void(reply)
+    }
+
+    /// `DbUnExportServer(server)` — withdraw all exports for a server instance
+    /// without deleting its registrations. This command does not check IOR ownership.
+    pub async fn unexport_server(&self, server: &str) -> Result<(), DbError> {
+        let reply = self
+            .0
+            .command_inout("DbUnExportServer", TangoAny::DevString(server.to_string()))
+            .await?;
+        expect_void(reply)
+    }
+}
+
+#[cfg(feature = "giop-quic")]
+fn is_canonical_device_name(name: &str) -> bool {
+    let mut parts = name.split('/');
+    (0..3).all(|_| parts.next().is_some_and(|part| !part.is_empty()))
+        && parts.next().is_none()
+        && !name.contains('*')
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn parse_device_endpoints_reply(reply: TangoAny) -> Result<DbDeviceEndpoints, DbError> {
+    const FIELDS: [&str; 8] = [
+        "negotiation",
+        "device",
+        "exported",
+        "server",
+        "host",
+        "pid",
+        "class",
+        "version",
+    ];
+    let TangoAny::DevVarStringArray(lines) = reply else {
+        return Err(DbError::UnexpectedReply(reply));
+    };
+    let malformed = |reason| DbError::MalformedReply(format!("DbImportDeviceEndpoints: {reason}"));
+    let mut fields = HashMap::new();
+    let mut endpoints = Vec::new();
+    for line in &lines {
+        let (key, value) = line
+            .split_once('=')
+            .filter(|(key, _)| !key.is_empty())
+            .ok_or_else(|| malformed("expected a key=value entry"))?;
+        if key == "endpoint" {
+            if value.is_empty() {
+                return Err(malformed("empty endpoint"));
+            }
+            endpoints.push(value.to_string());
+        } else if FIELDS.contains(&key) && fields.insert(key, value).is_some() {
+            return Err(DbError::MalformedReply(format!(
+                "DbImportDeviceEndpoints: duplicate {key}"
+            )));
+        }
+    }
+    for key in FIELDS {
+        if !fields.contains_key(key) {
+            return Err(DbError::MalformedReply(format!(
+                "DbImportDeviceEndpoints: missing {key}"
+            )));
+        }
+    }
+    if fields["negotiation"] != "1" {
+        return Err(malformed("unsupported negotiation version"));
+    }
+    let device = fields["device"];
+    if device.is_empty() || device.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(malformed("invalid canonical device name"));
+    }
+    let exported = match fields["exported"] {
+        "0" if endpoints.is_empty() => false,
+        "0" => return Err(malformed("unexported device has endpoints")),
+        "1" => true,
+        _ => return Err(malformed("invalid exported flag")),
+    };
+    let pid = fields["pid"]
+        .parse()
+        .map_err(|_| malformed("invalid pid"))?;
+    Ok(DbDeviceEndpoints {
+        device: device.to_string(),
+        exported,
+        server: fields["server"].to_string(),
+        host: fields["host"].to_string(),
+        pid,
+        class: fields["class"].to_string(),
+        version: fields["version"].to_string(),
+        endpoints,
+    })
+}
+
+fn expect_void(reply: TangoAny) -> Result<(), DbError> {
+    match reply {
+        TangoAny::DevVoid => Ok(()),
+        other => Err(DbError::UnexpectedReply(other)),
+    }
+}
+
+fn parse_device_class_list(reply: TangoAny) -> Result<Vec<(String, String)>, DbError> {
+    let TangoAny::DevVarStringArray(entries) = reply else {
+        return Err(DbError::UnexpectedReply(reply));
+    };
+    let mut entries = entries.into_iter();
+    let mut pairs = Vec::with_capacity(entries.len() / 2);
+    while let Some(name) = entries.next() {
+        let class = entries.next().ok_or_else(|| {
+            DbError::MalformedReply(format!("DbGetDeviceClassList: missing class for {name:?}"))
+        })?;
+        if name.trim().is_empty() || class.trim().is_empty() {
+            return Err(DbError::MalformedReply(format!(
+                "DbGetDeviceClassList: empty name or class in pair ({name:?}, {class:?})"
+            )));
+        }
+        pairs.push((name, class));
+    }
+    Ok(pairs)
+}
+
+fn parse_device_info_reply(reply: TangoAny) -> Result<DbDeviceInfo, DbError> {
+    let TangoAny::DevVarLongStringArray(info) = reply else {
+        return Err(DbError::UnexpectedReply(reply));
+    };
+    // PyTango's SQLite get_device_info returns [exported, pid] and
+    // [name/alias, ior, version, server, host, started, stopped, class].
+    let [exported, _pid] = info.lvalue.as_slice() else {
+        return Err(DbError::MalformedReply(format!(
+            "DbGetDeviceInfo: expected 2 longs, got {}",
+            info.lvalue.len()
+        )));
+    };
+    let exported = match *exported {
+        0 => false,
+        1 => true,
+        flag => {
+            return Err(DbError::MalformedReply(format!(
+                "DbGetDeviceInfo: invalid exported flag {flag}"
+            )));
+        }
+    };
+    let [_, ior, _, server, _, _, _, class]: [String; 8] =
+        info.svalue.try_into().map_err(|strings: Vec<String>| {
+            DbError::MalformedReply(format!(
+                "DbGetDeviceInfo: expected 8 strings, got {}",
+                strings.len()
+            ))
+        })?;
+    Ok(DbDeviceInfo {
+        exported,
+        ior,
+        server,
+        class,
+    })
 }
 
 /// The argin shape every `DbGet*Property*`/`DbDelete*Property*` command
@@ -548,7 +869,7 @@ mod tests {
     use super::*;
     use tango_cdr::{ByteOrder, Cdr};
     use tango_giop::giop::{self, Version};
-    use tango_types::generated::DevVarLongStringArray;
+    use tango_types::generated::{DevError, DevFailed, DevVarLongStringArray};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -556,7 +877,87 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    fn device_info_reply(exported: i32, ior: &str) -> DevVarLongStringArray {
+        DevVarLongStringArray {
+            lvalue: vec![exported, 42],
+            svalue: strs(&[
+                "test-alias",
+                ior,
+                "5",
+                "TangoTest/test",
+                "localhost",
+                "04-12-2026 at 12:00:00",
+                "?",
+                "TangoTest",
+            ]),
+        }
+    }
+
     // ---- pure parsing tests (no socket) ------------------------------
+
+    #[test]
+    fn command_not_found_requires_a_single_exact_devfailed_error() {
+        let error = DevError {
+            reason: "API_CommandNotFound".into(),
+            severity: ErrSeverity::ERR,
+            desc: "Command D b not found".into(),
+            origin: "Database".into(),
+        };
+        let db_error = |errors| DbError::Invoke(InvokeError::DevFailed(DevFailed { errors }));
+        assert!(db_error(vec![error.clone()]).is_command_not_found());
+        for errors in [
+            vec![],
+            vec![error.clone(), error.clone()],
+            vec![DevError {
+                severity: ErrSeverity::WARN,
+                ..error.clone()
+            }],
+            vec![DevError {
+                reason: "api_commandnotfound".into(),
+                ..error
+            }],
+        ] {
+            assert!(!db_error(errors).is_command_not_found());
+        }
+        assert!(
+            !DbError::Invoke(InvokeError::UnknownException("API_CommandNotFound".into()))
+                .is_command_not_found()
+        );
+    }
+
+    #[test]
+    fn device_info_rejects_wrong_carrier() {
+        let err = parse_device_info_reply(TangoAny::DevVoid).unwrap_err();
+        assert!(matches!(err, DbError::UnexpectedReply(TangoAny::DevVoid)));
+    }
+
+    #[test]
+    fn device_info_rejects_invalid_lengths_and_exported_flag() {
+        let good = device_info_reply(1, "IOR:abcd");
+        for lvalue in [vec![1], vec![1, 42, 0], vec![2, 42]] {
+            let reply = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+                lvalue,
+                svalue: good.svalue.clone(),
+            });
+            assert!(matches!(
+                parse_device_info_reply(reply),
+                Err(DbError::MalformedReply(_))
+            ));
+        }
+        for svalue in [
+            good.svalue[..7].to_vec(),
+            [good.svalue, strs(&["extra"])].concat(),
+        ] {
+            let reply = TangoAny::DevVarLongStringArray(DevVarLongStringArray {
+                lvalue: good.lvalue.clone(),
+                svalue,
+            });
+            assert!(matches!(
+                parse_device_info_reply(reply),
+                Err(DbError::MalformedReply(_))
+            ));
+        }
+    }
 
     #[test]
     fn parses_device_properties_including_an_unset_one() {
@@ -668,6 +1069,62 @@ mod tests {
         );
     }
 
+    const DEVICE_ENDPOINTS_METADATA: &[&str] = &[
+        "negotiation=1",
+        "device=sys/test/1",
+        "exported=1",
+        "server=Test/1",
+        "host=localhost",
+        "pid=42",
+        "class=Test",
+        "version=5",
+    ];
+
+    #[test]
+    fn rejects_missing_or_repeated_singletons_and_invalid_fields() {
+        let parse = |values| parse_device_endpoints_reply(TangoAny::DevVarStringArray(values));
+        for (index, field) in DEVICE_ENDPOINTS_METADATA.iter().enumerate() {
+            let mut missing = strs(DEVICE_ENDPOINTS_METADATA);
+            let duplicate = missing.remove(index);
+            assert!(
+                matches!(parse(missing), Err(DbError::MalformedReply(_))),
+                "{field}"
+            );
+            let mut repeated = strs(DEVICE_ENDPOINTS_METADATA);
+            repeated.push(duplicate);
+            assert!(
+                matches!(parse(repeated), Err(DbError::MalformedReply(_))),
+                "{field}"
+            );
+        }
+        for (index, field) in [
+            (0, "negotiation=2"),
+            (1, "device="),
+            (2, "exported=false"),
+            (5, "pid=NaN"),
+        ] {
+            let mut lines = strs(DEVICE_ENDPOINTS_METADATA);
+            lines[index] = field.to_string();
+            assert!(
+                matches!(parse(lines), Err(DbError::MalformedReply(_))),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn unexported_device_cannot_offer_endpoints() {
+        let mut lines = strs(DEVICE_ENDPOINTS_METADATA);
+        lines[2] = "exported=0".into();
+        let unexported = parse_device_endpoints_reply(TangoAny::DevVarStringArray(lines.clone()));
+        assert!(!unexported.unwrap().exported);
+        lines.push("endpoint=IOR:bad".into());
+        assert!(matches!(
+            parse_device_endpoints_reply(TangoAny::DevVarStringArray(lines)),
+            Err(DbError::MalformedReply(_))
+        ));
+    }
+
     // ---- socket-level tests -------------------------------------------
 
     async fn read_full_message(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Vec<u8> {
@@ -708,12 +1165,11 @@ mod tests {
         req.operation.clone()
     }
 
-    /// Runs `listener` once, decodes the request's `(command, DevVarStringArray)`
-    /// body, hands it to `check`, then replies with an empty `DevVarStringArray`
-    /// (the shape every write command in this module answers with).
-    async fn check_argin_then_reply_empty(
+    /// Runs `listener` once, checks the decoded `(command, Any)` body, and replies.
+    async fn check_argin_then_reply(
         listener: TcpListener,
-        check: impl FnOnce(&str, &[String]) + Send + 'static,
+        reply: TangoAny,
+        check: impl FnOnce(&str, TangoAny) + Send + 'static,
     ) {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut buf = Vec::new();
@@ -723,18 +1179,29 @@ mod tests {
 
         let mut r = req.body_reader(&frame);
         let command = String::cdr_decode(&mut r).unwrap();
-        let TangoAny::DevVarStringArray(argin) = TangoAny::cdr_decode(&mut r).unwrap() else {
-            panic!("expected DevVarStringArray argin");
-        };
-        check(&command, &argin);
+        check(&command, TangoAny::cdr_decode(&mut r).unwrap());
 
         stream
-            .write_all(&reply_with(
-                req.request_id,
-                TangoAny::DevVarStringArray(Vec::new()),
-            ))
+            .write_all(&reply_with(req.request_id, reply))
             .await
             .unwrap();
+    }
+
+    async fn check_argin_then_reply_empty(
+        listener: TcpListener,
+        check: impl FnOnce(&str, &[String]) + Send + 'static,
+    ) {
+        check_argin_then_reply(
+            listener,
+            TangoAny::DevVarStringArray(Vec::new()),
+            |command, argin| {
+                let TangoAny::DevVarStringArray(argin) = argin else {
+                    panic!("expected DevVarStringArray argin");
+                };
+                check(command, &argin);
+            },
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -746,12 +1213,12 @@ mod tests {
             listener,
             TangoAny::DevVarLongStringArray(DevVarLongStringArray {
                 lvalue: vec![1],
-                svalue: vec!["sys/tg_test/1".to_string(), "IOR:abc".to_string()],
+                svalue: vec!["test-alias".to_string(), "IOR:abc".to_string()],
             }),
         ));
 
         let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
-        let ior = db.import_device("sys/tg_test/1").await.expect("import");
+        let ior = db.import_device("test-alias").await.expect("import");
         assert_eq!(ior, "IOR:abc");
 
         server.await.unwrap();
@@ -778,6 +1245,209 @@ mod tests {
         ));
 
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn device_info_sends_a_scalar_name_and_returns_registration_metadata() {
+        for (exported, ior) in [(1, "IOR:abcd"), (0, "nada"), (1, "")] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(check_argin_then_reply(
+                listener,
+                TangoAny::DevVarLongStringArray(device_info_reply(exported, ior)),
+                |command, argin| {
+                    assert_eq!(command, "DbGetDeviceInfo");
+                    assert_eq!(argin, TangoAny::DevString("test-alias".to_string()));
+                },
+            ));
+
+            let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
+            assert_eq!(
+                db.device_info("test-alias").await.unwrap(),
+                DbDeviceInfo {
+                    exported: exported == 1,
+                    ior: ior.to_string(),
+                    server: "TangoTest/test".to_string(),
+                    class: "TangoTest".to_string(),
+                }
+            );
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn import_device_endpoints_sends_ordered_accepts_and_keeps_only_offers() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let db =
+            Database::from_corbaloc("127.0.0.1", listener.local_addr().unwrap().port()).unwrap();
+        let first = "giop+quic://127.0.0.1:4444?v=1&scope=host&key=a2V5";
+        let last = "IOR:0100";
+        let mut lines = strs(DEVICE_ENDPOINTS_METADATA);
+        lines.extend(strs(&[
+            &format!("endpoint={first}"),
+            "filtered=IOR:not-even-an-IOR",
+            "future=one",
+            "future=two",
+            &format!("endpoint={last}"),
+        ]));
+        let server = tokio::spawn(check_argin_then_reply(
+            listener,
+            TangoAny::DevVarStringArray(lines),
+            |command, argin| {
+                assert_eq!(command, "DbImportDeviceEndpoints");
+                assert_eq!(
+                    argin,
+                    TangoAny::DevVarStringArray(strs(&[
+                        "negotiation=1",
+                        "device=test-alias",
+                        "client_host=localhost",
+                        "accept=giop+quic",
+                        "accept=giop+iiop",
+                    ]))
+                );
+            },
+        ));
+        let reply = db
+            .import_device_endpoints("test-alias", &["giop+quic", "giop+iiop"])
+            .await
+            .unwrap();
+        assert_eq!(reply.device, "sys/test/1");
+        assert!(reply.exported);
+        assert_eq!(reply.pid, 42);
+        assert_eq!(reply.endpoints, strs(&[first, last]));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn export_device_endpoints_sends_the_ordered_offer_and_separate_ior() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(check_argin_then_reply(
+            listener,
+            TangoAny::DevVoid,
+            |command, argin| {
+                assert_eq!(command, "DbExportDeviceEndpoints");
+                assert_eq!(
+                    argin,
+                    TangoAny::DevVarStringArray(strs(&[
+                        "negotiation=1",
+                        "device=sys/tg_test/1",
+                        "host=localhost",
+                        "pid=42",
+                        "version=5",
+                        "ior=IOR:abcd",
+                        "endpoint=mock://local/test?scope=host",
+                        "endpoint=giop+quic://localhost:45001?v=1&scope=host&key=a2V5",
+                    ]))
+                );
+            },
+        ));
+
+        let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
+        db.export_device_endpoints(
+            "sys/tg_test/1",
+            "IOR:abcd",
+            "localhost",
+            "42",
+            "5",
+            &strs(&[
+                "mock://local/test?scope=host",
+                "giop+quic://localhost:45001?v=1&scope=host&key=a2V5",
+            ]),
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unexport_device_sends_a_scalar_name_and_requires_a_void_reply() {
+        for reply in [TangoAny::DevVoid, TangoAny::DevVarStringArray(Vec::new())] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(check_argin_then_reply(
+                listener,
+                reply.clone(),
+                |command, argin| {
+                    assert_eq!(command, "DbUnExportDevice");
+                    assert_eq!(argin, TangoAny::DevString("sys/tg_test/1".to_string()));
+                },
+            ));
+
+            let db = Database::from_corbaloc("127.0.0.1", port).unwrap();
+            let result = db.unexport_device("sys/tg_test/1").await;
+            if reply == TangoAny::DevVoid {
+                result.unwrap();
+            } else {
+                assert!(matches!(result, Err(DbError::UnexpectedReply(got)) if got == reply));
+            }
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn device_class_list_sends_a_scalar_server_name_and_decodes_pairs() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let db =
+            Database::from_corbaloc("127.0.0.1", listener.local_addr().unwrap().port()).unwrap();
+        let server = tokio::spawn(check_argin_then_reply(
+            listener,
+            TangoAny::DevVarStringArray(strs(&["dserver/test/1", "DServer", "sys/test/1", "Test"])),
+            |command, argin| {
+                assert_eq!(command, "DbGetDeviceClassList");
+                assert_eq!(argin, TangoAny::DevString("Test/1".into()));
+            },
+        ));
+        assert_eq!(
+            db.device_class_list("Test/1").await.unwrap(),
+            [
+                ("dserver/test/1".into(), "DServer".into()),
+                ("sys/test/1".into(), "Test".into())
+            ]
+        );
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn device_class_list_rejects_bad_carriers_and_incomplete_pairs() {
+        assert!(matches!(
+            parse_device_class_list(TangoAny::DevVoid),
+            Err(DbError::UnexpectedReply(_))
+        ));
+        for entries in [
+            ["sys/test/1"].as_slice(),
+            &["sys/test/1", ""],
+            &["", "Test"],
+        ] {
+            assert!(matches!(
+                parse_device_class_list(TangoAny::DevVarStringArray(strs(entries))),
+                Err(DbError::MalformedReply(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn unexport_server_sends_a_scalar_server_name_and_requires_a_void_reply() {
+        for reply in [TangoAny::DevVoid, TangoAny::DevVarStringArray(Vec::new())] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let db = Database::from_corbaloc("127.0.0.1", listener.local_addr().unwrap().port())
+                .unwrap();
+            let server = tokio::spawn(check_argin_then_reply(
+                listener,
+                reply.clone(),
+                |command, argin| {
+                    assert_eq!(command, "DbUnExportServer");
+                    assert_eq!(argin, TangoAny::DevString("Test/1".into()));
+                },
+            ));
+            let result = db.unexport_server("Test/1").await;
+            if reply == TangoAny::DevVoid {
+                result.unwrap();
+            } else {
+                assert!(matches!(result, Err(DbError::UnexpectedReply(got)) if got == reply));
+            }
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]

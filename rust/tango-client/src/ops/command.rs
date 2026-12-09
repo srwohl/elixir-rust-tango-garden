@@ -29,7 +29,7 @@ impl DeviceProxy {
     /// `Device::command_inout(command, argin) -> argout` — dispatched by
     /// this proxy's negotiated IDL version (see the module doc); the wire
     /// shape server-side dispatch expects for each variant is proven in
-    /// `tango-server-api/tests/server_dispatch.rs`
+    /// `tango-server/tests/idl_dispatch.rs`
     /// (`dispatch_decodes_and_encodes_corba_any`). `argin` is a closed-set
     /// Tango carrier ([`TangoAny::DevVoid`] for no input); each variant
     /// continues the same CDR stream (command name, then the `Any`, then

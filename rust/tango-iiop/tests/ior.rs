@@ -1,10 +1,4 @@
-//! IOR/corbaloc conformance.
-//!
-//! Three witnesses: (1) `build → encode → parse` round-trips a fabricated
-//! `Ior`; (2) the golden — bytes produced once by the Elixir oracle
-//! `Tango.IOR.encode(Tango.IOR.build(...))` — parse to the same fields and
-//! re-encode byte-identically, the cross-language differential without new
-//! fixture plumbing; (3) `corbaloc:iiop:` parsing and the `idl_version` table.
+//! IOR round-trips, an independently laid-out CORBA IOR, and corbaloc parsing.
 
 use tango_iiop::ior::{self, IiopProfile, Ior, IorError};
 
@@ -35,25 +29,29 @@ fn build_encode_parse_round_trips() {
     assert_eq!(parsed.endpoint(), Some(&sample_profile((1, 1))));
 }
 
-/// Bytes produced once by:
-/// ```elixir
-/// ior = Tango.IOR.build("IDL:Tango/Device_5:1.0", "tango-host.example.com",
-///                        10000, "sys/tg_test/1", {1, 1})
-/// Tango.IOR.encode(ior)
-/// ```
-const ELIXIR_GOLDEN_IOR: &str = "IOR:010000001700000049444c3a54616e676f2f4465766963655f353a312e300000010000000000000035000000010101001700000074616e676f2d686f73742e6578616d706c652e636f6d0000102700000d0000007379732f74675f746573742f31";
-
 #[test]
-fn rust_codec_reproduces_the_elixir_oracle_golden() {
-    let parsed = ior::parse(ELIXIR_GOLDEN_IOR).expect("parse the Elixir golden");
-
-    assert_eq!(parsed.type_id, "IDL:Tango/Device_5:1.0");
-    assert_eq!(parsed.endpoint(), Some(&sample_profile((1, 1))));
-    assert_eq!(parsed.idl_version(), Some(5));
-
-    // decode -> re-encode reproduces the oracle bytes exactly (case-insensitive
-    // hex; both sides emit lowercase, so this is a straight string compare).
-    assert_eq!(parsed.encode(), ELIXIR_GOLDEN_IOR);
+fn iiop_1_0_profile_matches_the_corba_cdr_layout() {
+    // Two little-endian encapsulations, with alignment relative to each one.
+    let expected = concat!(
+        "IOR:01000000", // outer byte order + padding
+        "1700000049444c3a54616e676f2f4465766963655f343a312e300000", // type ID + padding
+        "01000000000000001b000000", // one profile, tag 0, 27 bytes
+        "010100000a0000006e6f64652e74657374003412", // IIOP 1.0, node.test, port
+        "03000000aa00ff", // three opaque object-key bytes
+    );
+    let parsed = ior::parse(expected).unwrap();
+    assert_eq!(parsed.type_id, "IDL:Tango/Device_4:1.0");
+    assert_eq!(parsed.idl_version(), Some(4));
+    assert_eq!(
+        parsed.profiles,
+        [IiopProfile {
+            version: (1, 0),
+            host: "node.test".into(),
+            port: 0x1234,
+            object_key: vec![0xaa, 0, 0xff],
+        }]
+    );
+    assert_eq!(parsed.encode(), expected);
 }
 
 #[test]

@@ -28,3 +28,4 @@ interop/zmq/cdr_ref
 vendor/chumak/
 tango_ex/priv/orber_shim/
 interop/zmq/cdr_ref_arr
+/experiments/rust-tnp/codec/target/

@@ -16,7 +16,8 @@ defmodule Tango.Server do
       ├── Tango.Polling.Supervisor             DynamicSupervisor of Tango.Attr.Poller
       ├── Tango.Event.ZmqBridge                ZMQ PUB sockets + heartbeat
       ├── Tango.Listener {Tcp, GiopCdr}        GIOP/IIOP -> Tango.Dispatch
-      └── Tango.Listener {Local, Term}         in-VM clients (only if local: true)
+      ├── Tango.Listener {Local, Term}         in-VM clients (only if local: true)
+      └── Tango.Listener {Quic, Tnp}           TNP/1 (only if quic: configured)
 
   The application device and the admin device each run as their own
   `Tango.Device.Server` (the `BY_DEVICE` topology). Options mirror the legacy
@@ -40,8 +41,17 @@ defmodule Tango.Server do
           [device: Psu,   device_args: [name: "psu/1"],   object_key: "psu/1"]
         ]
       )
+
+  Add a TNP-only listener with `quic: [cert: cert_path, key: key_path, port: 0]`.
+  It binds to IPv4 loopback independently of IIOP and serves the same device
+  and admin processes. If QUIC is configured but cannot start, server startup
+  fails. Once started, the QUIC child is temporary: after `stop_quic/1`, failure,
+  or a restart of an earlier sibling, it stays down until the server is started
+  again. This module does not publish or withdraw Database offers.
   """
   use Supervisor
+
+  @quic_ip {127, 0, 0, 1}
 
   @doc "Start a server instance. See the module doc for options (legacy-compatible)."
   @spec start_link(keyword()) :: Supervisor.on_start()
@@ -80,6 +90,62 @@ defmodule Tango.Server do
     |> Tango.IOR.encode()
   end
 
+  @doc "The live QUIC UDP port, or `nil` if QUIC was not enabled or is down."
+  @spec quic_port(Supervisor.supervisor()) :: :inet.port_number() | nil
+  def quic_port(sup) do
+    case live_listener_info(Supervisor.which_children(sup), :quic) do
+      {:ok, %{port: port}} -> port
+      {:error, _} -> nil
+    end
+  end
+
+  @doc "Stop QUIC if running, without stopping IIOP or changing any published offer."
+  @spec stop_quic(Supervisor.supervisor()) :: :ok
+  def stop_quic(sup) do
+    case Supervisor.terminate_child(sup, {Tango.Listener, :quic}) do
+      :ok -> :ok
+      {:error, :not_found} -> :ok
+    end
+  end
+
+  @doc """
+  Snapshot dual-stack offers for all live registered objects (including the admin).
+
+  Each object has its own IIOP IOR and shares the host-scoped TNP/QUIC URI. If a
+  listener is absent, returns `{:error, {:listener_not_running, :quic | :tcp}}`.
+  Case-insensitive name collisions return `{:error, :ambiguous_device_name}`.
+  This is a read-only snapshot; the caller owns publication and any cleanup of
+  stale offers.
+  """
+  @spec endpoint_offers(Supervisor.supervisor()) ::
+          {:ok,
+           [
+             %{
+               device: binary(),
+               class: binary(),
+               role: atom(),
+               ior: binary(),
+               endpoints: [binary()]
+             }
+           ]}
+          | {:error, term()}
+  def endpoint_offers(sup) do
+    with {:ok, %{offers: offers}} <- endpoint_snapshot(sup), do: {:ok, offers}
+  end
+
+  @doc false
+  def endpoint_snapshot(sup) do
+    children = Supervisor.which_children(sup)
+
+    with {:ok, quic} <- live_listener_info(children, :quic),
+         {:ok, iiop} <- live_listener_info(children, :tcp),
+         {:ok, registry} <- device_registry(children),
+         {:ok, objects} <- Tango.Device.Server.registered_objects(registry),
+         {:ok, offers} <- build_offers(objects, iiop, quic) do
+      {:ok, %{offers: offers, iiop_listener: child_pid(children, {Tango.Listener, :tcp})}}
+    end
+  end
+
   # ---- Supervisor --------------------------------------------------------
 
   @impl true
@@ -116,7 +182,11 @@ defmodule Tango.Server do
     # dashboard can enumerate live instances. Registers *this* supervisor pid, so
     # the entry auto-clears when the instance stops; a no-op if the app (and thus
     # `Tango.Instances`) isn't running, keeping `Tango.Server` usable standalone.
-    register_instance(%{device_registry: registry, poll_registry: poll_registry, server_id: server_id})
+    register_instance(%{
+      device_registry: registry,
+      poll_registry: poll_registry,
+      server_id: server_id
+    })
 
     # Polling/event handles (B3): the admin device drives pollers + the ZMQ bridge
     # through these; events flow Poller -> EventBus -> ZmqBridge, off the call path.
@@ -154,11 +224,13 @@ defmodule Tango.Server do
           Tango.Wire.GiopCdr,
           [ip: ip, port: Keyword.get(opts, :port, 0)] ++ listener_opts
         )
-      ] ++ local_listeners(opts, listener_opts)
+      ] ++ local_listeners(opts, listener_opts) ++ quic_listeners(opts, listener_opts, server_id)
 
     children =
       [
-        Supervisor.child_spec({Registry, keys: :unique, name: registry}, id: {Registry, :devices}),
+        Supervisor.child_spec({Registry, keys: :unique, name: registry},
+          id: {Registry, :devices}
+        ),
         Supervisor.child_spec(Tango.EventBus.child_spec(eventbus), id: {Registry, :eventbus}),
         Supervisor.child_spec({Registry, keys: :unique, name: poll_registry},
           id: {Registry, :poll}
@@ -169,7 +241,7 @@ defmodule Tango.Server do
       ] ++ polling_boot(pcfg, polled_objects) ++ listeners
 
     # rest_for_one: the registries come up first (devices register into them); if one
-    # ever dies, the device/polling/event layers and listeners restart behind it.
+    # ever dies, the device/polling/event layers and permanent listeners restart behind it.
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
@@ -218,6 +290,21 @@ defmodule Tango.Server do
       [listener_child(:local, Tango.Transport.Local, Tango.Wire.Term, listener_opts)]
     else
       []
+    end
+  end
+
+  defp quic_listeners(opts, listener_opts, server_id) do
+    case Keyword.get(opts, :quic) do
+      disabled when disabled in [nil, false] ->
+        []
+
+      quic when is_list(quic) ->
+        opts =
+          [ip: @quic_ip, stateful: true, server_id: server_id] ++
+            Keyword.take(quic, [:cert, :key, :port]) ++ listener_opts
+
+        child = listener_child(:quic, Tango.Transport.Quic, Tango.Wire.Tnp, opts)
+        [Map.put(child, :restart, :temporary)]
     end
   end
 
@@ -283,6 +370,51 @@ defmodule Tango.Server do
   defp device_child(registry, ctx, device_opts) do
     # `:role` defaults to `:device` in Tango.Device.Server; the admin passes :admin.
     Tango.Device.Server.child_spec([registry: registry, ctx: ctx] ++ device_opts)
+  end
+
+  defp build_offers(objects, iiop, quic) do
+    names = Enum.uniq_by(objects, fn {_key, meta} -> String.downcase(meta.name) end)
+
+    if length(names) == length(objects) do
+      uri = "tnp+quic://#{quic.host}:#{quic.port}?scope=host&v=1&enc=cdr"
+
+      offers =
+        for {key, meta} <- objects do
+          ior = meta.type_id |> Tango.IOR.build(iiop.host, iiop.port, key) |> Tango.IOR.encode()
+          %{device: meta.name, class: meta.class, role: meta.role, ior: ior, endpoints: [uri]}
+        end
+
+      {:ok, Enum.sort_by(offers, fn offer -> {offer.role == :admin, offer.device} end)}
+    else
+      {:error, :ambiguous_device_name}
+    end
+  end
+
+  defp device_registry(children) do
+    with pid when is_pid(pid) <- child_pid(children, {Registry, :devices}),
+         {:registered_name, name} when is_atom(name) <- Process.info(pid, :registered_name) do
+      {:ok, name}
+    else
+      _ -> {:error, :device_registry_unavailable}
+    end
+  end
+
+  defp live_listener_info(children, tag) do
+    with pid when is_pid(pid) <- child_pid(children, {Tango.Listener, tag}),
+         %{} = info <- Tango.Listener.live_info(pid) do
+      {:ok, info}
+    else
+      _ -> {:error, {:listener_not_running, tag}}
+    end
+  catch
+    :exit, _ -> {:error, {:listener_not_running, tag}}
+  end
+
+  defp child_pid(children, id) do
+    case List.keyfind(children, id, 0) do
+      {^id, pid, _, _} when is_pid(pid) -> pid
+      _ -> nil
+    end
   end
 
   defp listener_info(sup, tag) do

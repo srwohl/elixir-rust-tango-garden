@@ -1,11 +1,12 @@
-# Emit the Rust CORBA-CDR codec (Profile A, unbounded) from the committed IR
-# goldens, plus the cross-language differential fixtures.
+# Historical emitter for the Rust CORBA-CDR codec and differential fixtures.
+# This is not a release build step. Run only on a historical checkout or in a
+# scratch output directory: these templates predate changes in the Rust runtime.
 #
 #   * rust/tango-types/src/generated.rs  — types + Cdr impls + roundtrip dispatch
 #       (Tango.Codegen.Rust, derived purely from ir/*.ir.json)
-#   * rust/fixtures/fixtures.json        — [{name, hex}] golden bytes produced by
+#   * fixtures/fixtures.json            — [{name, hex}] golden bytes produced by
 #       Tango.CDR.Interp (the omniORB-validated oracle) over a canonical sample
-#       of each covered type; the Rust differential test decode∘encodes these.
+#       of each covered type, for the historical differential tests.
 #
 # Run from tango_ex/:  scripts/mix.sh run ../scripts/gen_rust.exs
 
@@ -136,12 +137,13 @@ defmodule GenRust do
 end
 
 root = Path.expand("..", __DIR__)
-types_dir = Path.join([root, "rust", "tango-types", "src"])
-server_api_dir = Path.join([root, "rust", "tango-server-api", "src"])
-giop_dir = Path.join([root, "rust", "tango-giop", "src"])
-fixtures_dir = Path.join([root, "rust", "fixtures"])
+output = Path.expand(System.get_env("TANGO_RUST_GEN_OUT") || Path.join(root, "tmp/rust-codegen"))
+types_dir = Path.join([output, "rust", "tango-types", "src"])
+idl_dir = Path.join([output, "rust", "tango-server", "src", "idl"])
+giop_dir = Path.join([output, "rust", "tango-giop", "src"])
+fixtures_dir = Path.join(output, "fixtures")
 File.mkdir_p!(types_dir)
-File.mkdir_p!(server_api_dir)
+File.mkdir_p!(idl_dir)
 File.mkdir_p!(giop_dir)
 File.mkdir_p!(fixtures_dir)
 
@@ -190,9 +192,9 @@ giop_nodes =
 %{source: giop_source, covered: giop_covered} = Tango.Codegen.RustGiop.generate(giop_nodes)
 
 File.write!(Path.join(types_dir, "generated.rs"), source)
-File.write!(Path.join(server_api_dir, "server.rs"), server_source)
+File.write!(Path.join(idl_dir, "server.rs"), server_source)
 File.write!(Path.join(types_dir, "canonical.rs"), canonical_source)
-File.write!(Path.join(server_api_dir, "facade.rs"), facade_source)
+File.write!(Path.join(idl_dir, "facade.rs"), facade_source)
 File.write!(Path.join(giop_dir, "giop.rs"), giop_source)
 
 ir_by_name = Map.new(goldens)
@@ -339,11 +341,12 @@ File.write!(
 )
 
 IO.puts("""
-emitted rust/tango-types/src/generated.rs + rust/fixtures/fixtures.json
+output: #{output}
+emitted rust/tango-types/src/generated.rs + fixtures/fixtures.json
   covered: #{length(covered)}  skipped (objref): #{length(skipped)}
   skipped: #{inspect(skipped)}
-emitted rust/tango-giop/src/giop.rs + rust/fixtures/giop_fixtures.json
+emitted rust/tango-giop/src/giop.rs + fixtures/giop_fixtures.json
   giop headers: #{length(giop_covered)}  messages: #{length(giop_messages)}
-emitted rust/fixtures/zmq_event_fixtures.json
+emitted fixtures/zmq_event_fixtures.json
   zmq events: #{length(zmq_event_fixtures) + 1}
 """)

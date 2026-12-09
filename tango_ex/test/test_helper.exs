@@ -6,4 +6,5 @@
 # code path so the IR round-trip golden test can call Tango_<Type>.tc/0.
 Code.append_path(Path.expand("../../generated/erl_corba", __DIR__))
 
-ExUnit.start(exclude: [:live_db, :live_tango])
+# Native QUIC is opt-in: MIX_ENV=quic mix test --include quic <test-file>.
+ExUnit.start(exclude: [:live_db, :live_tango, :quic])

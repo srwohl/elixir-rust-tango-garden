@@ -1,7 +1,7 @@
 //! The neutral "framed reply outcome" at the transport/servant boundary.
 //!
 //! Not IR-derived — a fixed prelude type shared by the generated server
-//! contract (`tango-server-api`) and the GIOP framing that carries it
+//! contract and the GIOP framing that carries it
 //! (`giop::frame_dispatch`).
 
 use tango_cdr::DecodeError;

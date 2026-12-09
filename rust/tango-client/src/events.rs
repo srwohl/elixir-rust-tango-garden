@@ -669,10 +669,8 @@ pub struct EventRendezvous {
 
 /// Parse `ZmqEventSubscriptionChange`'s `DevVarLongStringArray` reply
 /// (`svalue = [heartbeat_endpoint, event_endpoint, <alternate pairs...>,
-/// event_topic, channel_name]`, docs/04) — the Rust counterpart of
-/// `tango_ex`'s `Tango.EventSubscription.from_reply/2`. Only the fields this
-/// client currently acts on are kept; alternate endpoint pairs are parsed
-/// (to locate the real topic/endpoint) and then dropped.
+/// event_topic, channel_name]`). Alternate endpoint pairs are skipped to locate
+/// the event topic and channel name; only the primary pair is retained.
 ///
 /// `channel_name` (the last element) is the admin device's *channel*, not
 /// the literal heartbeat topic: cppTango's `ZmqEventSupplier` publishes every

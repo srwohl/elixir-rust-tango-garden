@@ -6,11 +6,16 @@ rust-version.workspace = true
 publish.workspace = true
 description = "High-level async DeviceProxy client."
 
+[features]
+giop-quic = ["dep:tango-quic", "dep:rustls-pki-types", "tokio/fs"]
+
 [dependencies]
 tango-cdr = { path = "../tango-cdr" }
 tango-types = { path = "../tango-types" }
 tango-giop = { path = "../tango-giop" }
 tango-iiop = { path = "../tango-iiop" }
+tango-quic = { path = "../tango-quic", optional = true }
+rustls-pki-types = { version = "1", optional = true }
 tango-zmq-events = { path = "../tango-zmq-events", features = ["tokio"] }
 tokio = { version = "1", features = ["net", "sync", "rt", "io-util", "macros", "time"] }
 if-addrs = "0.15.0"
@@ -18,4 +23,5 @@ futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
+rcgen = { version = "0.13.2", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["net", "sync", "rt-multi-thread", "io-util", "macros"] }

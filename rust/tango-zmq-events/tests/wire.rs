@@ -1,217 +1,148 @@
-//! ZMQ event wire decode against BEAM-generated golden frames.
-//!
-//! `rust/fixtures/zmq_event_fixtures.json` is produced by `tango_ex`'s
-//! `Tango.Event` (the omniORB/cppTango-proven encoder, docs/04's corpus) via
-//! `scripts/gen_rust.exs` — the same oracle-fixture pattern `tango-giop`'s
-//! `tests/giop.rs` uses. Two fixtures (`double_scalar_change`,
-//! `double_spectrum_change`) carry `ATT_DOUBLE` data specifically to exercise
-//! the `0xDEC0DEC0` padding-strip / alignment path documented in
-//! `src/wire.rs` — each is decoded both with the padding our own encoder
-//! emits (two dummy words) and with the padding trimmed to one word, the
-//! shape a real cppTango server puts on the wire for non-pipe events. Both
-//! must decode to the identical value.
+//! ZMQ wire decoding with multipart frames constructed independently of the supplier.
 
-use std::path::Path;
-
-use serde_json::Value;
-use tango_cdr::ByteOrder;
-use tango_types::generated::{AttrValUnion, AttributeValue_5};
+use tango_cdr::{ByteOrder, Cdr, CdrWriter};
+use tango_types::generated::{
+    AttrDataFormat, AttrQuality, AttrValUnion, AttributeDim, AttributeValue_5, DevError,
+    ErrSeverity, TimeVal,
+};
 use tango_zmq_events::wire::{
-    decode_payload, parse_event_name, parse_frames, strip_dummy_padding, EventKind, EventPayload,
-    Frames,
+    decode_payload, parse_event_name, parse_frames, EventKind, EventPayload, Frames,
 };
 
-fn fixtures() -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/zmq_event_fixtures.json");
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "read {}: {e}\nrun scripts/gen_rust.exs first",
-            path.display()
-        )
-    });
-    serde_json::from_str(&raw).expect("zmq_event_fixtures.json is valid JSON")
+fn call_info(order: ByteOrder, is_exception: bool) -> Vec<u8> {
+    let mut w = CdrWriter::with_order(order);
+    w.i32(1); // ZmqCallInfo version
+    w.u32(0x1020_3040);
+    w.string("");
+    w.u32(0); // empty OID sequence
+    w.u8(u8::from(is_exception));
+    w.into_bytes()
 }
 
-fn fixture(name: &str) -> Value {
-    fixtures()
-        .into_iter()
-        .find(|f| f["name"] == name)
-        .unwrap_or_else(|| panic!("no fixture named {name}"))
-}
-
-fn hex_to_bytes(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("valid hex"))
-        .collect()
-}
-
-fn str_field(f: &Value, key: &str) -> String {
-    f[key]
-        .as_str()
-        .unwrap_or_else(|| panic!("{key} field"))
-        .to_string()
-}
-
-fn parse_and_decode(f: &Value, idl_version: u8) -> (EventKind, EventPayload) {
-    let topic = str_field(f, "topic").into_bytes();
-    let endian = hex_to_bytes(&str_field(f, "endian"));
-    let call = hex_to_bytes(&str_field(f, "call"));
-    let data = hex_to_bytes(&str_field(f, "data"));
-    let frames: [&[u8]; 4] = [&topic, &endian, &call, &data];
-
-    let msg = match parse_frames(&frames).expect("parse_frames") {
-        Frames::Event(m) => m,
-        Frames::Heartbeat(_) => panic!("expected an event, got a heartbeat"),
+fn decode_event<T: Cdr>(
+    topic: &str,
+    order: ByteOrder,
+    padding_words: usize,
+    body: &T,
+    is_exception: bool,
+) -> (EventKind, EventPayload) {
+    let (endian, filler) = match order {
+        ByteOrder::Little => ([1], [0xc0, 0xde, 0xc0, 0xde]),
+        ByteOrder::Big => ([0], [0xde, 0xc0, 0xde, 0xc0]),
     };
+    let call = call_info(order, is_exception);
+    let mut w = CdrWriter::with_order(order);
+    body.cdr_encode(&mut w);
+    let cdr = w.into_bytes();
+    let mut data = filler.repeat(padding_words);
+    data.extend_from_slice(&cdr);
 
-    let name = parse_event_name(msg.topic).expect("known event name");
-    let payload = decode_payload(
-        name.kind,
-        idl_version,
-        msg.call_info.call_is_except,
-        msg.body,
-        msg.order,
-    )
-    .expect("decode_payload");
-
-    (name.kind, payload)
-}
-
-#[test]
-fn heartbeat_round_trips() {
-    let f = fixture("heartbeat");
-    let topic = str_field(&f, "topic").into_bytes();
-    let endian = hex_to_bytes(&str_field(&f, "endian"));
-    let call = hex_to_bytes(&str_field(&f, "call"));
-    let frames: [&[u8]; 3] = [&topic, &endian, &call];
-
-    match parse_frames(&frames).unwrap() {
-        Frames::Heartbeat(hb) => {
-            assert_eq!(hb.topic, str_field(&f, "topic"));
-            assert_eq!(hb.call_info.version, 1);
-        }
-        Frames::Event(_) => panic!("expected a heartbeat"),
-    }
-}
-
-/// The alignment regression test: an `ATT_DOUBLE` scalar (8-byte-aligned
-/// data) must decode to the exact bit pattern the BEAM encoder wrote, both
-/// with our own encoder's padding (two dummy words) and with the padding
-/// reduced to the single leftover word a real cppTango non-pipe event puts on
-/// the wire (see `src/wire.rs`'s module docs).
-#[test]
-fn double_scalar_survives_both_padding_shapes() {
-    let f = fixture("double_scalar_change");
-    let (kind, payload) = parse_and_decode(&f, 5);
-    assert_eq!(kind, EventKind::Change);
-    let EventPayload::AttrValue5(AttributeValue_5 {
-        value: AttrValUnion::ATT_DOUBLE(values),
-        name,
-        ..
-    }) = payload
+    let Frames::Event(msg) = parse_frames(&[topic.as_bytes(), &endian, &call, &data]).unwrap()
     else {
-        panic!("expected AttrValue5/ATT_DOUBLE");
+        panic!("expected event frames");
     };
-    assert_eq!(name, "double_scalar");
-    assert_eq!(values, vec![123_456.789012345_f64]);
-
-    // Real cppTango non-pipe events leave only one dummy word (4 bytes), not
-    // two (8 bytes) — drop the first 4 bytes of the data frame and confirm
-    // the decode is unaffected.
-    let order = ByteOrder::from_flag(hex_to_bytes(&str_field(&f, "endian"))[0]);
-    let full_data = hex_to_bytes(&str_field(&f, "data"));
-    assert_eq!(
-        &full_data[0..8],
-        &[0xC0, 0xDE, 0xC0, 0xDE, 0xC0, 0xDE, 0xC0, 0xDE]
-    );
-    let four_byte_padded = &full_data[4..];
-
-    let stripped = strip_dummy_padding(four_byte_padded, order);
-    let payload = decode_payload(EventKind::Change, 5, false, stripped, order).unwrap();
-    let EventPayload::AttrValue5(AttributeValue_5 {
-        value: AttrValUnion::ATT_DOUBLE(values2),
-        ..
-    }) = payload
-    else {
-        panic!("expected AttrValue5/ATT_DOUBLE");
-    };
-    assert_eq!(values2, vec![123_456.789012345_f64]);
-}
-
-#[test]
-fn double_spectrum_array_survives_both_padding_shapes() {
-    let f = fixture("double_spectrum_change");
-    let (_kind, payload) = parse_and_decode(&f, 5);
-    let EventPayload::AttrValue5(AttributeValue_5 {
-        value: AttrValUnion::ATT_DOUBLE(values),
-        r_dim,
-        ..
-    }) = payload
-    else {
-        panic!("expected AttrValue5/ATT_DOUBLE");
-    };
-    assert_eq!(values, vec![1.5, 2.5, 3.5, 4.5]);
-    assert_eq!(r_dim.dim_x, 4);
-
-    let order = ByteOrder::from_flag(hex_to_bytes(&str_field(&f, "endian"))[0]);
-    let full_data = hex_to_bytes(&str_field(&f, "data"));
-    let four_byte_padded = &full_data[4..];
-    let stripped = strip_dummy_padding(four_byte_padded, order);
-    let payload = decode_payload(EventKind::Change, 5, false, stripped, order).unwrap();
-    let EventPayload::AttrValue5(AttributeValue_5 {
-        value: AttrValUnion::ATT_DOUBLE(values2),
-        ..
-    }) = payload
-    else {
-        panic!("expected AttrValue5/ATT_DOUBLE");
-    };
-    assert_eq!(values2, vec![1.5, 2.5, 3.5, 4.5]);
-}
-
-#[test]
-fn long_scalar_ordinary_path_unaffected() {
-    let f = fixture("long_scalar_change");
-    let (_kind, payload) = parse_and_decode(&f, 5);
-    let EventPayload::AttrValue5(AttributeValue_5 {
-        value: AttrValUnion::ATT_LONG(values),
-        name,
-        ..
-    }) = payload
-    else {
-        panic!("expected AttrValue5/ATT_LONG");
-    };
-    assert_eq!(name, "long_scalar");
-    assert_eq!(values, vec![42]);
-}
-
-#[test]
-fn error_event_decodes_dev_error_list() {
-    let f = fixture("error_event");
-    let topic = str_field(&f, "topic").into_bytes();
-    let endian = hex_to_bytes(&str_field(&f, "endian"));
-    let call = hex_to_bytes(&str_field(&f, "call"));
-    let data = hex_to_bytes(&str_field(&f, "data"));
-    let frames: [&[u8]; 4] = [&topic, &endian, &call, &data];
-
-    let msg = match parse_frames(&frames).unwrap() {
-        Frames::Event(m) => m,
-        Frames::Heartbeat(_) => panic!("expected an event"),
-    };
-    assert!(msg.call_info.call_is_except);
-
+    assert_eq!(msg.order, order);
+    assert_eq!(msg.call_info.ctr, 0x1020_3040);
+    assert_eq!(msg.call_info.call_is_except, is_exception);
+    assert_eq!(msg.body, cdr);
     let name = parse_event_name(msg.topic).unwrap();
     let payload = decode_payload(
         name.kind,
-        5,
+        name.idl_version.unwrap(),
         msg.call_info.call_is_except,
         msg.body,
         msg.order,
     )
     .unwrap();
-    let EventPayload::Errors(errors) = payload else {
-        panic!("expected Errors");
+    (name.kind, payload)
+}
+
+fn attribute(name: &str, value: AttrValUnion, data_type: i32, len: i32) -> AttributeValue_5 {
+    AttributeValue_5 {
+        value,
+        quality: AttrQuality::ATTR_VALID,
+        data_format: if len == 1 {
+            AttrDataFormat::SCALAR
+        } else {
+            AttrDataFormat::SPECTRUM
+        },
+        data_type,
+        time: TimeVal {
+            tv_sec: 1_234,
+            tv_usec: 567,
+            tv_nsec: 0,
+        },
+        name: name.into(),
+        r_dim: AttributeDim {
+            dim_x: len,
+            dim_y: 0,
+        },
+        w_dim: AttributeDim { dim_x: 0, dim_y: 0 },
+        err_list: Vec::new(),
+    }
+}
+
+#[test]
+fn decodes_three_frame_heartbeat() {
+    let topic = "tango://db:10000/dserver/sample/1.heartbeat";
+    let call = call_info(ByteOrder::Big, false);
+    let Frames::Heartbeat(hb) = parse_frames(&[topic.as_bytes(), &[0], &call]).unwrap() else {
+        panic!("expected a heartbeat");
     };
-    assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].reason, "API_AttrNotFound");
+    assert_eq!(hb.topic, topic);
+    assert_eq!(hb.call_info.version, 1);
+    assert_eq!(hb.call_info.ctr, 0x1020_3040);
+    assert!(!hb.call_info.call_is_except);
+}
+
+#[test]
+fn double_scalar_and_spectrum_survive_both_padding_shapes_and_byte_orders() {
+    // The logical offset of the CDR payload is 8 even if only four filler
+    // bytes are transmitted. Use doubles to detect incorrect 8-byte alignment.
+    for (name, values) in [
+        ("scalar", vec![-32_109.875]),
+        ("spectrum", vec![-1.25, 0.125, 9.5]),
+    ] {
+        let len = values.len() as i32;
+        let value = attribute(name, AttrValUnion::ATT_DOUBLE(values), 5, len);
+        let topic = format!("tango://db:10000/sample/dev/1/{name}.idl5_change");
+        for order in [ByteOrder::Little, ByteOrder::Big] {
+            for padding_words in [1, 2] {
+                let (kind, payload) = decode_event(&topic, order, padding_words, &value, false);
+                assert_eq!(kind, EventKind::Change);
+                assert_eq!(payload, EventPayload::AttrValue5(value.clone()));
+            }
+        }
+    }
+}
+
+#[test]
+fn long_scalar_ordinary_path_unaffected() {
+    let value = attribute("count", AttrValUnion::ATT_LONG(vec![-123]), 3, 1);
+    let (_, payload) = decode_event(
+        "tango://db:10000/sample/dev/1/count.idl5_change",
+        ByteOrder::Little,
+        1,
+        &value,
+        false,
+    );
+    assert_eq!(payload, EventPayload::AttrValue5(value));
+}
+
+#[test]
+fn error_event_decodes_dev_error_list() {
+    let errors = vec![DevError {
+        reason: "API_AttrNotFound".into(),
+        severity: ErrSeverity::ERR,
+        desc: "No such attribute".into(),
+        origin: "sample/device".into(),
+    }];
+    let (_, payload) = decode_event(
+        "tango://db:10000/sample/dev/1/missing.idl5_change",
+        ByteOrder::Big,
+        1,
+        &errors,
+        true,
+    );
+    assert_eq!(payload, EventPayload::Errors(errors));
 }

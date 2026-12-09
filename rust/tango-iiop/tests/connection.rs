@@ -1,44 +1,18 @@
 //! `ClientConnection` conformance: request framing, reply matching, partial-read
-//! buffering, fragmentation, and the non-Reply message shapes a real peer can
-//! send. Message goldens (`giop_fixtures.json`) are the same live-cppTango
-//! oracle bytes `tango-giop/tests/giop.rs` already pins one layer down.
-
-use std::path::Path;
-
-use serde_json::Value;
+//! buffering, fragmentation, and the non-Reply message shapes a peer can send.
 use tango_cdr::{ByteOrder, Cdr};
 use tango_giop::giop::{self, Version};
 use tango_iiop::connection::{ClientConnection, ConnectionError, Event};
 
-fn giop_fixtures() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/giop_fixtures.json");
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "read {}: {e}\nrun scripts/gen_rust.exs first",
-            path.display()
-        )
-    });
-    serde_json::from_str(&raw).expect("giop_fixtures.json is valid JSON")
-}
-
-fn message_fixture(name: &str) -> Vec<u8> {
-    let fixtures = giop_fixtures();
-    let hex = fixtures["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["name"].as_str() == Some(name))
-        .unwrap_or_else(|| panic!("message fixture {name} not found"))["hex"]
-        .as_str()
-        .unwrap();
-    hex_to_bytes(hex)
-}
-
-fn hex_to_bytes(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("valid hex"))
-        .collect()
+// GIOP 1.0, little-endian Reply: empty service contexts, request ID, NO_EXCEPTION.
+fn success_reply(request_id: u32, body: &[u8]) -> Vec<u8> {
+    let mut msg = b"GIOP\x01\x00\x01\x01".to_vec();
+    msg.extend((12 + body.len() as u32).to_le_bytes());
+    msg.extend(0u32.to_le_bytes());
+    msg.extend(request_id.to_le_bytes());
+    msg.extend(0u32.to_le_bytes());
+    msg.extend_from_slice(body);
+    msg
 }
 
 #[test]
@@ -60,35 +34,27 @@ fn submit_request_encodes_a_matching_giop_request() {
 
 #[test]
 fn submit_raw_request_replays_a_frame_this_connection_never_built() {
-    // Encode a request with an arbitrary id, as if captured from another
-    // client, then feed it in verbatim rather than via `submit_request`.
-    let captured_id = 123_456;
-    let frame = giop::encode_request(
-        Version::V1_0,
-        ByteOrder::Little,
-        captured_id,
-        b"sys/database/2",
-        "ping",
-        |_| {},
-    );
+    // An independently laid-out big-endian GIOP 1.0 Request: request ID 123456,
+    // response expected, key "dev", op "ping", no service contexts or principal.
+    let frame = b"GIOP\x01\x00\x00\x00\x00\x00\x00\x24\
+                  \x00\x00\x00\x00\x00\x01\xe2\x40\x01\x00\x00\x00\
+                  \x00\x00\x00\x03dev\x00\x00\x00\x00\x05ping\x00\x00\x00\x00\
+                  \x00\x00\x00\x00";
+    let request_id = 123_456;
 
     let mut conn = ClientConnection::new(Version::V1_0);
-    let id = conn
-        .submit_raw_request(frame.clone())
-        .expect("submit_raw_request");
-    assert_eq!(id, captured_id);
-    assert_eq!(conn.poll_transmit(), Some(frame));
+    assert_eq!(conn.submit_raw_request(frame.to_vec()).unwrap(), request_id);
+    assert_eq!(conn.poll_transmit(), Some(frame.to_vec()));
 
-    let reply = giop::encode_reply(
-        Version::V1_0,
-        ByteOrder::Little,
-        captured_id,
-        giop::NO_EXCEPTION,
-        |_| {},
-    );
-    conn.handle_input(&reply).unwrap();
+    let msg = success_reply(request_id, &[]);
+    conn.handle_input(&msg).unwrap();
     match conn.poll_event() {
-        Some(Event::Reply(reply)) => assert_eq!(reply.request_id, captured_id),
+        Some(Event::Reply(reply)) => {
+            assert_eq!(reply.request_id, request_id);
+            assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
+            assert_eq!(reply.message, msg);
+            assert!(reply.body_reader().at_end());
+        }
         other => panic!("expected Reply, got {other:?}"),
     }
 }
@@ -211,49 +177,20 @@ fn message_error_and_close_connection_and_eof_all_surface_as_events() {
     assert_eq!(conn.poll_event(), Some(Event::PeerClosed));
 }
 
-// ---- giop_fixtures.json: the live-cppTango-proven message goldens --------
-
-// Both message fixtures were oracled at request_id 42 (`gen_rust.exs`); reach
-// that id on a fresh connection by submitting (and discarding) 41 filler
-// requests first, so the pending-request check accepts the golden reply.
-fn connection_primed_to_request_id_42() -> ClientConnection {
+#[test]
+fn reply_body_reader_decodes_a_double_at_message_offset_24() {
     let mut conn = ClientConnection::new(Version::V1_0);
-    let mut id = 0;
-    for _ in 0..42 {
-        id = conn.submit_request(b"sys/tg_test/1", "probe", &[]);
-    }
-    assert_eq!(id, 42);
-    conn.poll_transmit(); // drain the 42 queued requests
-    conn
-}
+    let id = conn.submit_request(b"sys/tg_test/1", "probe", &[]);
+    conn.poll_transmit();
 
-#[test]
-fn giop_fixture_reply_ok_empty_reproduces_the_cpptango_oracle() {
-    let mut conn = connection_primed_to_request_id_42();
-    conn.handle_input(&message_fixture("reply/ok_empty_1_0"))
-        .expect("ok_empty_1_0");
-
+    let value = -12.75_f64;
+    conn.handle_input(&success_reply(id, &value.to_le_bytes()))
+        .unwrap();
     match conn.poll_event() {
         Some(Event::Reply(reply)) => {
-            assert_eq!(reply.request_id, 42);
-            assert_eq!(reply.reply_status, giop::NO_EXCEPTION);
-            assert!(reply.body_reader().at_end(), "empty body");
-        }
-        other => panic!("expected Reply, got {other:?}"),
-    }
-}
-
-#[test]
-fn giop_fixture_reply_ok_double_reproduces_the_cpptango_oracle() {
-    let mut conn = connection_primed_to_request_id_42();
-    conn.handle_input(&message_fixture("reply/ok_double_1_0"))
-        .expect("ok_double_1_0");
-
-    match conn.poll_event() {
-        Some(Event::Reply(reply)) => {
-            assert_eq!(reply.request_id, 42);
+            assert_eq!(reply.request_id, id);
             let mut r = reply.body_reader();
-            assert_eq!(f64::cdr_decode(&mut r).unwrap(), 2.5);
+            assert_eq!(f64::cdr_decode(&mut r).unwrap(), value);
             assert!(r.at_end());
         }
         other => panic!("expected Reply, got {other:?}"),

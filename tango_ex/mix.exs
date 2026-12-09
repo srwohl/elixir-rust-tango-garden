@@ -27,6 +27,8 @@ defmodule Tango.MixProject do
       # Dispatch instrumentation (phase 08, B5). Already in the tree transitively
       # via thousand_island; declared directly because the runtime emits spans.
       {:telemetry, "~> 1.0"},
+      # Standard Tango event delivery; the server binds PUB sockets on demand.
+      {:chumak, "~> 1.5"},
       # Observability sidecar (phase 08, B5 stage 4). The runtime never depends on
       # these — they power the *opt-in* `Tango.Dashboard` (started explicitly with
       # `Tango.Dashboard.start_link/1`); nothing here opens a port until then.
@@ -37,7 +39,9 @@ defmodule Tango.MixProject do
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:bandit, "~> 1.5"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+      # Native opt-in: MIX_ENV=quic for this project; consumers declare quicer directly.
+      {:quicer, "== 0.4.12", optional: true, runtime: false, only: :quic}
     ]
   end
 end

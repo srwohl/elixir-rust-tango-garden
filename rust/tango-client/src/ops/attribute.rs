@@ -172,12 +172,15 @@ impl DeviceProxy {
         let wire: AttributeValue_4 =
             canonical::project_AttributeValue_4(value).map_err(InvokeError::Project)?;
 
-        let mut w = CdrWriter::new();
-        vec![wire].cdr_encode(&mut w);
-        super::clnt_ident().cdr_encode(&mut w);
-        let body = w.into_bytes();
-
-        self.invoke(4, "write_attributes_4", &body).await?;
+        self.invoke_request(
+            4,
+            "write_attributes_4",
+            crate::connection::RequestBody::Encode(Box::new(move |w| {
+                vec![wire].cdr_encode(w);
+                super::clnt_ident().cdr_encode(w);
+            })),
+        )
+        .await?;
         Ok(())
     }
 }
@@ -560,11 +563,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_attribute_encodes_the_projected_wire_value() {
+    async fn write_attribute_aligns_double_at_the_legacy_request_offset() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let value = canonical::lift_AttributeValue_5(&sample_wire_value("long_scalar_w", 99));
+        let mut value = canonical::lift_AttributeValue_5(&sample_wire_value("double_scalar_w", 0));
+        value.value = AttrValUnion::ATT_DOUBLE(vec![3.25]);
 
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
@@ -572,12 +576,15 @@ mod tests {
             let frame = read_full_message(&mut stream, &mut buf).await;
             let req = giop::parse_request(&frame).unwrap();
             assert_eq!(req.operation, "write_attributes_4");
+            assert_eq!(req.body_offset % 8, 4);
 
             let mut r = req.body_reader(&frame);
             let values = <Vec<AttributeValue_4> as Cdr>::cdr_decode(&mut r).unwrap();
             assert_eq!(values.len(), 1);
-            assert_eq!(values[0].name, "long_scalar_w");
-            assert_eq!(values[0].value, AttrValUnion::ATT_LONG(vec![99]));
+            assert_eq!(values[0].name, "double_scalar_w");
+            assert_eq!(values[0].value, AttrValUnion::ATT_DOUBLE(vec![3.25]));
+            let identity = tango_types::generated::ClntIdent::cdr_decode(&mut r).unwrap();
+            assert_eq!(identity, crate::ops::clnt_ident());
 
             stream
                 .write_all(&reply_for(req.request_id, |_w| {}))
@@ -585,9 +592,10 @@ mod tests {
                 .unwrap();
         });
 
-        let dev =
-            DeviceProxy::from_corbaloc_str(&format!("corbaloc:iiop:127.0.0.1:{port}/dev/a/1"))
-                .unwrap();
+        let dev = DeviceProxy::from_corbaloc_str(&format!(
+            "corbaloc:iiop:1.0@127.0.0.1:{port}/dev/a/123"
+        ))
+        .unwrap();
         dev.write_attribute(&value).await.expect("write");
 
         server.await.unwrap();

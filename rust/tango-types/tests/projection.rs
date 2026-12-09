@@ -1,10 +1,8 @@
 //! The commuting-square proof for the canonical projection layer (docs/13).
 //!
 //! A projection must be *transparent on the wire* — round-tripping a value
-//! through `decode → lift → project → encode` must reproduce the oracle bytes —
+//! through `decode → lift → project → encode` must reproduce the input bytes —
 //! and its lossy edges must be *explicit and typed*, never silently defaulted.
-//! Both are proven here against the same `fixtures.json` the differential test
-//! pins to the omniORB-validated oracle, so the high layer inherits that anchor.
 //!
 //! `Attribute` covers the whole ladder: `_4`/`_5` map with pure direct/absent
 //! edges (their lone delta `data_type` is the marquee `Option`); `_3` joins via
@@ -12,39 +10,70 @@
 //! whole-carrier custom transform (flat dim ↔ r_dim/w_dim). Each carrier's square
 //! closes, and every up-cast a version can't supply is a typed `Err`.
 
-use std::path::Path;
-
-use serde_json::Value;
 use tango_cdr::{Cdr, CdrReader, CdrWriter};
 use tango_types::canonical::{
     lift_AttributeValue, lift_AttributeValue_3, lift_AttributeValue_4, lift_AttributeValue_5,
     project_AttributeValue, project_AttributeValue_3, project_AttributeValue_4,
-    project_AttributeValue_5, ProjectError,
+    project_AttributeValue_5, Attribute, ProjectError,
 };
 use tango_types::generated::{
-    AttrQuality, AttributeDim, AttributeValue, AttributeValue_3, AttributeValue_4,
-    AttributeValue_5, TangoAny, TimeVal,
+    AttrDataFormat, AttrQuality, AttrValUnion, AttributeDim, AttributeValue, AttributeValue_3,
+    AttributeValue_4, AttributeValue_5, DevError, ErrSeverity, TangoAny, TimeVal,
 };
 use tango_types::transforms::{attr_value_lift, attr_value_project};
 
-fn fixture_bytes(name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/fixtures.json");
-    let raw = std::fs::read_to_string(&path).expect("read fixtures.json — run gen_rust.exs first");
-    let arr = match serde_json::from_str(&raw).expect("fixtures.json is valid JSON") {
-        Value::Array(a) => a,
-        _ => panic!("fixtures.json must be a JSON array"),
-    };
-    let hex = arr
-        .iter()
-        .find(|f| f["name"].as_str() == Some(name))
-        .unwrap_or_else(|| panic!("fixture {name} not found"))["hex"]
-        .as_str()
-        .expect("fixture.hex")
-        .to_string();
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("valid hex"))
-        .collect()
+const DEV_DOUBLE: i32 = 5;
+
+// Lay out the _4/_5 fields using only CDR primitives, independently of the
+// generated carrier codecs. Only _5 has the data_type field before TimeVal.
+fn modern_attribute_bytes(data_type: Option<i32>) -> Vec<u8> {
+    let mut w = CdrWriter::new();
+    w.u32(5); // AttrValUnion::ATT_DOUBLE discriminator
+    w.u32(2); // sequence length
+    w.f64(1.25);
+    w.f64(-2.5);
+    w.u32(4); // ATTR_WARNING
+    w.u32(1); // SPECTRUM
+    if let Some(data_type) = data_type {
+        w.i32(data_type);
+    }
+    w.i32(42); // tv_sec
+    w.i32(123); // tv_usec
+    w.i32(456); // tv_nsec
+    w.string("signal");
+    w.i32(2); // read dim_x
+    w.i32(0); // read dim_y
+    w.i32(1); // write dim_x
+    w.i32(0); // write dim_y
+    w.u32(1); // error count
+    w.string("Range"); // reason
+    w.u32(0); // WARN
+    w.string("near the limit"); // desc
+    w.string("test"); // origin
+    w.into_bytes()
+}
+
+fn expected_modern_attribute(data_type: Option<i32>) -> Attribute {
+    Attribute {
+        value: AttrValUnion::ATT_DOUBLE(vec![1.25, -2.5]),
+        quality: AttrQuality::ATTR_WARNING,
+        time: TimeVal {
+            tv_sec: 42,
+            tv_usec: 123,
+            tv_nsec: 456,
+        },
+        name: "signal".to_string(),
+        r_dim: AttributeDim { dim_x: 2, dim_y: 0 },
+        w_dim: AttributeDim { dim_x: 1, dim_y: 0 },
+        err_list: vec![DevError {
+            reason: "Range".to_string(),
+            severity: ErrSeverity::WARN,
+            desc: "near the limit".to_string(),
+            origin: "test".to_string(),
+        }],
+        data_format: Some(AttrDataFormat::SPECTRUM),
+        data_type,
+    }
 }
 
 fn decode<T: Cdr>(bytes: &[u8]) -> T {
@@ -64,16 +93,18 @@ fn encode<T: Cdr>(v: &T) -> Vec<u8> {
 
 #[test]
 fn transparent_attribute_value_5() {
-    let bytes = fixture_bytes("AttributeValue_5");
+    let bytes = modern_attribute_bytes(Some(DEV_DOUBLE));
     let canonical = lift_AttributeValue_5(&decode::<AttributeValue_5>(&bytes));
+    assert_eq!(canonical, expected_modern_attribute(Some(DEV_DOUBLE)));
     let carrier = project_AttributeValue_5(&canonical).expect("a _5-lifted value projects to _5");
     assert_eq!(encode(&carrier), bytes);
 }
 
 #[test]
 fn transparent_attribute_value_4() {
-    let bytes = fixture_bytes("AttributeValue_4");
+    let bytes = modern_attribute_bytes(None);
     let canonical = lift_AttributeValue_4(&decode::<AttributeValue_4>(&bytes));
+    assert_eq!(canonical, expected_modern_attribute(None));
     let carrier = project_AttributeValue_4(&canonical).expect("a _4-lifted value projects to _4");
     assert_eq!(encode(&carrier), bytes);
 }
@@ -82,9 +113,8 @@ fn transparent_attribute_value_4() {
 
 #[test]
 fn upcast_4_to_5_is_explicitly_unresolved() {
-    let canonical = lift_AttributeValue_4(&decode::<AttributeValue_4>(&fixture_bytes(
-        "AttributeValue_4",
-    )));
+    let canonical =
+        lift_AttributeValue_4(&decode::<AttributeValue_4>(&modern_attribute_bytes(None)));
     assert_eq!(canonical.data_type, None);
     assert_eq!(
         project_AttributeValue_5(&canonical),
@@ -189,10 +219,9 @@ fn legacy_upcasts_are_explicitly_unresolved() {
 
 #[test]
 fn downcast_5_to_4_drops_only_data_type() {
-    let from_5 = lift_AttributeValue_5(&decode::<AttributeValue_5>(&fixture_bytes(
-        "AttributeValue_5",
-    )));
-    assert!(from_5.data_type.is_some());
+    let bytes = modern_attribute_bytes(Some(DEV_DOUBLE));
+    let from_5 = lift_AttributeValue_5(&decode::<AttributeValue_5>(&bytes));
+    assert_eq!(from_5.data_type, Some(DEV_DOUBLE));
 
     let av4 = project_AttributeValue_4(&from_5).expect("_5 always projects down to _4");
     // re-lifting the projected _4 yields the same canonical with data_type cleared:

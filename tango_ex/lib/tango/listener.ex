@@ -10,6 +10,10 @@ defmodule Tango.Listener do
   transport or codec a request arrived on — so several listeners (classic
   GIOP/TCP, later gRPC, in-VM `Local`) can run at once over the same devices.
 
+  With `stateful: true`, the wire owns the connection loop via `serve/2` and
+  receives the instance's `:server_id` and callbacks for name resolution and
+  dispatch.
+
   It also carries the main object's addressing metadata so `Tango.Server` can
   advertise a port / build an IOR without reaching into a device process.
   """
@@ -26,6 +30,9 @@ defmodule Tango.Listener do
   @spec info(GenServer.server()) :: map()
   def info(server), do: GenServer.call(server, :info)
 
+  @doc false
+  def live_info(server), do: GenServer.call(server, :live_info)
+
   @impl true
   def init(opts) do
     Process.flag(:trap_exit, true)
@@ -34,10 +41,13 @@ defmodule Tango.Listener do
     transport = Keyword.get(opts, :transport, Tango.Transport.Tcp)
     ip = Keyword.get(opts, :ip, {127, 0, 0, 1})
 
-    serve = fn conn -> serve(conn, registry, wire) end
+    serve = connection_handler(opts, registry, wire)
 
-    {:ok, transport_ref} =
-      transport.start_link(ip: ip, port: Keyword.get(opts, :port, 0), serve: serve)
+    transport_opts =
+      [ip: ip, port: Keyword.get(opts, :port, 0), serve: serve] ++
+        Keyword.take(opts, [:cert, :key])
+
+    {:ok, transport_ref} = transport.start_link(transport_opts)
 
     %{port: port} = transport.endpoint(transport_ref)
 
@@ -57,7 +67,11 @@ defmodule Tango.Listener do
     {:reply, %{host: st.host, port: st.port, object_key: st.object_key, type_id: st.type_id}, st}
   end
 
-  # The acceptor died: fail over with it so the supervisor restarts the listener.
+  def handle_call(:live_info, from, st) do
+    if Process.alive?(st.transport_ref), do: handle_call(:info, from, st), else: {:reply, nil, st}
+  end
+
+  # Follow the acceptor's lifecycle; the child spec determines whether we restart.
   @impl true
   def handle_info({:EXIT, ref, reason}, %{transport_ref: ref} = st), do: {:stop, reason, st}
   def handle_info({:EXIT, _pid, _reason}, st), do: {:noreply, st}
@@ -65,6 +79,32 @@ defmodule Tango.Listener do
 
   @impl true
   def terminate(_reason, st), do: st.transport.stop(st.transport_ref)
+
+  defp connection_handler(opts, registry, wire) do
+    if Keyword.get(opts, :stateful, false) do
+      session = %{
+        server_id: Keyword.fetch!(opts, :server_id),
+        resolve: &resolve_device(registry, &1),
+        dispatch: &Dispatch.dispatch(registry, &1)
+      }
+
+      fn conn -> wire.serve(conn, session) end
+    else
+      fn conn -> serve(conn, registry, wire) end
+    end
+  end
+
+  defp resolve_device(registry, name) do
+    canonical = String.downcase(name)
+
+    with {:ok, objects} <- Tango.Device.Server.registered_objects(registry),
+         [{key, _}] <-
+           Enum.filter(objects, fn {_key, meta} -> String.downcase(meta.name) == canonical end) do
+      {:ok, key}
+    else
+      _ -> {:error, "DeviceNotHosted"}
+    end
+  end
 
   # The per-connection serve loop the transport drives: read one request via the
   # wire adapter, dispatch the decoded op, encode the reply back. Loops until the

@@ -1,185 +1,119 @@
-//! GIOP/IIOP message-framing conformance.
-//!
-//! Two witnesses, mirroring `differential.rs` one layer up (the message frame,
-//! not just the CDR body):
-//!
-//!   * **header goldens** — `Tango.CDR.Interp` encodes a canonical sample of each
-//!     GIOP header struct off the same IR; the generated Rust `giop::roundtrip`
-//!     decode∘encodes those oracle bytes byte-identically (all three versions);
-//!   * **message goldens** — `Tango.GIOP` (the live-cppTango-proven GIOP 1.0
-//!     framer) emits whole request/reply messages; the Rust framing reproduces
-//!     them byte-for-byte and parses them back to the same fields.
-//!
-//! Versions 1.1/1.2 have no local byte oracle (`Tango.GIOP` speaks 1.0), so they
-//! are pinned by internal encode→parse round-trips — exactly how the Elixir
-//! `giop_ir_diff_test` treats 1.2.
+//! GIOP framing against CORBA wire layouts, plus versioned round-trips.
 
-use std::path::Path;
-
-use serde_json::Value;
 use tango_cdr::{ByteOrder, Cdr, DecodeError};
 use tango_giop::giop::{self, Version};
 use tango_giop::Dispatch;
 
-fn giop_fixtures() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/giop_fixtures.json");
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "read {}: {e}\nrun scripts/gen_rust.exs first",
-            path.display()
-        )
-    });
-    serde_json::from_str(&raw).expect("giop_fixtures.json is valid JSON")
-}
-
-fn hex_to_bytes(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("valid hex"))
-        .collect()
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-// ---- header goldens (all three versions) ----------------------------------
-
 #[test]
-fn header_goldens_reproduce_oracle_bytes() {
-    let fx = giop_fixtures();
-    let headers = fx["headers"].as_array().expect("headers[]");
-    assert!(
-        !headers.is_empty(),
-        "no header fixtures — run scripts/gen_rust.exs"
-    );
-
-    let mut covered = 0usize;
-    let mut failures = Vec::new();
-
-    for f in headers {
-        let name = f["name"].as_str().expect("fixture.name");
-        let expected = hex_to_bytes(f["hex"].as_str().expect("fixture.hex"));
-
-        match giop::roundtrip(name, &expected) {
-            Some(Ok(got)) if got == expected => covered += 1,
-            Some(Ok(got)) => failures.push(format!(
-                "{name}: byte mismatch\n  expected {}\n  got      {}",
-                hex(&expected),
-                hex(&got)
-            )),
-            Some(Err(e)) => failures.push(format!("{name}: decode error {e:?}")),
-            None => failures.push(format!("{name}: not covered by giop::roundtrip")),
-        }
+fn header_components_round_trip_spec_layouts() {
+    // Little-endian CDR, laid out independently from the GIOP codec. Include
+    // nonempty contexts and keys to exercise sequence lengths and padding.
+    let cases: [(&str, &[u8]); 9] = [
+        (
+            "ReplyHeader_1_0",
+            // One context (ID 17, data "ctx"), pad, request ID 9, USER_EXCEPTION.
+            b"\x01\0\0\0\x11\0\0\0\x03\0\0\0ctx\0\x09\0\0\0\x01\0\0\0",
+        ),
+        (
+            "ReplyHeader_1_2",
+            // Request ID and status precede the context count in GIOP 1.2.
+            b"\x0a\0\0\0\x05\0\0\0\0\0\0\0",
+        ),
+        ("ReplyStatusType", b"\x02\0\0\0"),
+        ("ReplyStatusType_1_2", b"\x04\0\0\0"),
+        (
+            "RequestHeader_1_0",
+            // Zero contexts, ID 3, response expected, key "k", op "get", principal "p".
+            b"\0\0\0\0\x03\0\0\0\x01\0\0\0\x01\0\0\0k\0\0\0\x04\0\0\0get\0\x01\0\0\0p",
+        ),
+        (
+            "RequestHeader_1_1",
+            // Same field order as 1.0, with three explicit reserved octets after the boolean.
+            b"\0\0\0\0\x04\0\0\0\0\0\0\0\x02\0\0\0id\0\0\x04\0\0\0put\0\0\0\0\0",
+        ),
+        (
+            "RequestHeader_1_2",
+            // ID 5, response flags, KeyAddr discriminant + pad, key "o", op "get", zero contexts.
+            b"\x05\0\0\0\x03\0\0\0\0\0\0\0\x01\0\0\0o\0\0\0\x04\0\0\0get\0\0\0\0\0",
+        ),
+        ("ServiceContext", b"\x07\0\0\0\x02\0\0\0sc"),
+        ("TargetAddress", b"\0\0\0\0\x02\0\0\0ta"),
+    ];
+    for (name, expected) in cases {
+        assert_eq!(
+            giop::roundtrip(name, expected).unwrap().unwrap(),
+            expected,
+            "{name}"
+        );
     }
-
-    println!(
-        "[giop headers] {covered}/{} goldens reproduced byte-identically",
-        headers.len()
-    );
-    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
-// ---- full-message goldens vs the live-proven GIOP 1.0 oracle ---------------
-
-fn message_hex(name: &str) -> Vec<u8> {
-    let fx = giop_fixtures();
-    let msg = fx["messages"]
-        .as_array()
-        .expect("messages[]")
-        .iter()
-        .find(|m| m["name"].as_str() == Some(name))
-        .unwrap_or_else(|| panic!("no message fixture {name}"));
-    hex_to_bytes(msg["hex"].as_str().expect("fixture.hex"))
-}
+// Header declares 12 bytes: empty service contexts, request ID 19, NO_EXCEPTION.
+const EMPTY_REPLY_1_0: &[u8] = b"GIOP\x01\x00\x01\x01\x0c\0\0\0\0\0\0\0\x13\0\0\0\0\0\0\0";
 
 #[test]
-fn request_1_0_frames_and_parses_like_oracle() {
-    // Same params the oracle (scripts/gen_rust.exs) used.
-    let object_key = b"Tango/sys/tg_test/1";
-    let expected = message_hex("request/command_inout_1_0");
+fn request_1_0_matches_the_corba_wire_layout() {
+    // Big-endian Request, 36 bytes after the message header. Empty service
+    // contexts, ID 17, response expected, key "key", op "ping", no principal.
+    let expected = b"GIOP\x01\0\0\0\0\0\0\x24\
+                     \0\0\0\0\0\0\0\x11\x01\0\0\0\
+                     \0\0\0\x03key\0\0\0\0\x05ping\0\0\0\0\0\0\0\0";
+    let got = giop::encode_request(Version::V1_0, ByteOrder::Big, 17, b"key", "ping", |_| {});
+    assert_eq!(&got, expected);
 
-    let got = giop::encode_request(
-        Version::V1_0,
-        ByteOrder::Little,
-        7,
-        object_key,
-        "command_inout",
-        |_w| {}, // empty argument body
-    );
-    assert_eq!(
-        hex(&got),
-        hex(&expected),
-        "request framing differs from Tango.GIOP"
-    );
-
-    let parsed = giop::parse_request(&expected).expect("parse_request");
+    let parsed = giop::parse_request(expected).unwrap();
     assert_eq!(parsed.header.version, Version::V1_0);
-    assert_eq!(parsed.header.order, ByteOrder::Little);
-    assert_eq!(parsed.request_id, 7);
-    assert_eq!(parsed.object_key, object_key);
-    assert_eq!(parsed.operation, "command_inout");
+    assert_eq!(parsed.header.order, ByteOrder::Big);
+    assert_eq!(parsed.request_id, 17);
+    assert_eq!(parsed.object_key, b"key");
+    assert_eq!(parsed.operation, "ping");
     assert!(parsed.response_expected);
-    // The empty body sits exactly at the end of the message.
     assert_eq!(parsed.body_offset, expected.len());
 }
 
 #[test]
-fn reply_1_0_empty_frames_and_parses_like_oracle() {
-    let expected = message_hex("reply/ok_empty_1_0");
-
+fn reply_1_0_without_a_body_matches_the_corba_wire_layout() {
     let got = giop::encode_reply(
         Version::V1_0,
         ByteOrder::Little,
-        42,
+        19,
         giop::NO_EXCEPTION,
-        |_w| {},
+        |_| {},
     );
-    assert_eq!(
-        hex(&got),
-        hex(&expected),
-        "reply framing differs from Tango.GIOP"
-    );
+    assert_eq!(got, EMPTY_REPLY_1_0);
 
-    let parsed = giop::parse_reply(&expected).expect("parse_reply");
-    assert_eq!(parsed.request_id, 42);
+    let parsed = giop::parse_reply(EMPTY_REPLY_1_0).unwrap();
+    assert_eq!(parsed.request_id, 19);
     assert_eq!(parsed.reply_status, giop::NO_EXCEPTION);
-    // Reply header is 12 bytes -> body at message offset 24.
     assert_eq!(parsed.body_offset, 24);
+    assert!(parsed.body_reader(EMPTY_REPLY_1_0).at_end());
 }
 
 #[test]
-fn reply_1_0_double_body_aligns_like_oracle() {
-    // Proves the body lands 8-aligned (offset 24) so an f64 return matches the
-    // oracle byte-for-byte — the property `frame_dispatch` relies on.
-    let expected = message_hex("reply/ok_double_1_0");
+fn reply_1_0_double_is_aligned_to_message_offset_24() {
+    // Big-endian Reply with 12 bytes of reply header, then the 8-byte body.
+    let expected = b"GIOP\x01\0\0\x01\0\0\0\x14\
+                     \0\0\0\0\0\0\0\x17\0\0\0\0\xc0\x19\0\0\0\0\0\0";
+    let got = giop::encode_reply(Version::V1_0, ByteOrder::Big, 23, giop::NO_EXCEPTION, |w| {
+        w.f64(-6.25);
+    });
+    assert_eq!(&got, expected);
 
-    let got = giop::encode_reply(
-        Version::V1_0,
-        ByteOrder::Little,
-        42,
-        giop::NO_EXCEPTION,
-        |w| w.f64(2.5),
-    );
-    assert_eq!(
-        hex(&got),
-        hex(&expected),
-        "reply double body differs from Tango.GIOP"
-    );
-
-    let parsed = giop::parse_reply(&expected).expect("parse_reply");
-    let mut r = parsed.body_reader(&expected);
-    assert_eq!(f64::cdr_decode(&mut r).unwrap(), 2.5);
+    let parsed = giop::parse_reply(expected).unwrap();
+    assert_eq!(parsed.body_offset, 24);
+    let mut r = parsed.body_reader(expected);
+    assert_eq!(f64::cdr_decode(&mut r).unwrap(), -6.25);
+    assert!(r.at_end());
 }
 
 // ---- the Dispatch bridge (docs/15 §F.2) -----------------------------------
 
 #[test]
 fn frame_dispatch_maps_reply_and_fault_to_statuses() {
-    // A Reply frames as NO_EXCEPTION and reproduces the empty-body oracle.
+    // A Reply frames as NO_EXCEPTION with an empty body.
     let reply = Dispatch::Reply(Vec::new());
-    let framed = giop::frame_dispatch(Version::V1_0, ByteOrder::Little, 42, &reply).unwrap();
-    assert_eq!(hex(&framed), hex(&message_hex("reply/ok_empty_1_0")));
+    let framed = giop::frame_dispatch(Version::V1_0, ByteOrder::Little, 19, &reply).unwrap();
+    assert_eq!(framed, EMPTY_REPLY_1_0);
 
     // A Fault carries a body and frames as USER_EXCEPTION.
     let fault = Dispatch::Fault(vec![1, 2, 3, 4]);

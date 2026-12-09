@@ -65,8 +65,7 @@ defmodule Tango.Event.ZmqBridge do
          Keyword.get(opts, :event_host, System.get_env("ADVERTISE_HOST") || "127.0.0.1"),
        heartbeat_ms: Keyword.get(opts, :heartbeat_ms, 1000),
        sockets: nil,
-       ctr: 0,
-       subscribed: MapSet.new()
+       counters: %{}
      }}
   end
 
@@ -95,19 +94,12 @@ defmodule Tango.Event.ZmqBridge do
   end
 
   @impl true
-  def handle_info({:tango_event, {:event, topic, av5}}, %{sockets: sock} = st) when sock != nil do
-    :chumak.send_multipart(sock.event_pub, Tango.Event.encode_event(topic, st.ctr, av5))
-    {:noreply, %{st | ctr: st.ctr + 1}}
+  def handle_info({:tango_event, {:event, topic, av5}}, st) do
+    {:noreply, publish(st, topic, &Tango.Event.encode_event(topic, &1, av5))}
   end
 
-  def handle_info({:tango_event, {:error, topic, devfailed}}, %{sockets: sock} = st)
-      when sock != nil do
-    :chumak.send_multipart(
-      sock.event_pub,
-      Tango.Event.encode_error_event(topic, st.ctr, devfailed)
-    )
-
-    {:noreply, %{st | ctr: st.ctr + 1}}
+  def handle_info({:tango_event, {:error, topic, devfailed}}, st) do
+    {:noreply, publish(st, topic, &Tango.Event.encode_error_event(topic, &1, devfailed))}
   end
 
   def handle_info(:heartbeat, %{sockets: nil} = st), do: {:noreply, st}
@@ -178,12 +170,24 @@ defmodule Tango.Event.ZmqBridge do
     port
   end
 
-  defp ensure_bus_sub(%{subscribed: subs} = st, topic) do
-    if MapSet.member?(subs, topic) do
+  defp ensure_bus_sub(st, topic) do
+    if Map.has_key?(st.counters, topic) do
       st
     else
       Tango.EventBus.subscribe(st.eventbus, topic)
-      %{st | subscribed: MapSet.put(subs, topic)}
+      # cppTango initializes each receiver counter to zero and drops a first event numbered zero.
+      put_in(st.counters[topic], 1)
+    end
+  end
+
+  defp publish(st, topic, encode) do
+    case Map.fetch(st.counters, topic) do
+      {:ok, ctr} ->
+        :chumak.send_multipart(st.sockets.event_pub, encode.(ctr))
+        put_in(st.counters[topic], rem(ctr + 1, 0x1_0000_0000))
+
+      :error ->
+        st
     end
   end
 

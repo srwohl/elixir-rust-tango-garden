@@ -34,6 +34,20 @@ defmodule Tango.Device.Server do
     }
   end
 
+  @doc false
+  def registered_objects(registry) do
+    entries = Registry.select(registry, [{{:"$1", :"$2", :"$3"}, [], [{{:"$1", :"$2", :"$3"}}]}])
+
+    objects =
+      for {key, pid, %{name: name, class: _, role: _, type_id: _} = meta} <- entries,
+          is_binary(name) and Process.alive?(pid),
+          do: {key, meta}
+
+    {:ok, objects}
+  rescue
+    ArgumentError -> {:error, :device_registry_unavailable}
+  end
+
   @impl true
   def init(opts) do
     {:ok, %{obj: build_obj(opts), ctx: Keyword.fetch!(opts, :ctx), opts: opts}}
@@ -105,7 +119,7 @@ defmodule Tango.Device.Server do
 
     {_, _} =
       Registry.update_value(registry, object_key, fn _ ->
-        %{name: obj.name, class: obj.dev_class, role: role}
+        %{name: obj.name, class: obj.dev_class, role: role, type_id: obj.type_id}
       end)
   end
 end

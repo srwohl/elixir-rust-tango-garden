@@ -32,21 +32,11 @@
 //! casts a pointer; every scalar is read via [`tango_cdr::CdrReader`], which
 //! converts bytes with `f64::from_le_bytes`/`from_be_bytes` and needs no
 //! particular memory alignment of the underlying slice. The only thing that
-//! must survive the port is the *logical* CDR structure: the dummy filler is
-//! sized in multiples of 4 bytes, and 4 divides every alignment Tango CDR uses
-//! (2, 4, 8), so skipping the filler entirely and starting a **fresh**
-//! [`tango_cdr::CdrReader`] at the real payload's first byte reproduces the
-//! exact byte layout cppTango's marshaller produced — regardless of whether one
-//! or two dummy words happened to survive stripping. See `strip_dummy_padding`
-//! and its tests for the proof and the regression coverage (a `double_scalar`
-//! and a `double_spectrum` fixture, each tested with both 4-byte and 8-byte
-//! leftover padding).
-//!
-//! Our own encode side ([`tango_ex`'s `Tango.Event`], proven against real
-//! omniORB/cppTango in docs/04) always emits both dummy words; a *real* cppTango
-//! server emits one for non-pipe events. `strip_dummy_padding` handles either
-//! by looping until it finds a non-filler word, so both shapes decode
-//! identically.
+//! must be preserved is the *logical* CDR structure: cppTango marshals the
+//! payload starting at offset 8, so a **fresh** [`tango_cdr::CdrReader`] at the
+//! payload's first byte makes the same alignment decisions. Skip whichever
+//! filler words remain on the wire before decoding. The wire tests exercise
+//! both padding lengths with double scalars and spectra.
 
 use tango_cdr::{ByteOrder, Cdr, CdrReader, DecodeError};
 use tango_types::generated::{
@@ -241,8 +231,7 @@ pub fn parse_frames<'a>(frames: &[&'a [u8]]) -> Result<Frames<'a>, WireError> {
 
 /// Strip the leading `0xDEC0DEC0` filler word(s) cppTango prepends to a ZMQ
 /// event data frame. Loops rather than assuming a fixed count (1 word for a
-/// real cppTango non-pipe event, 2 for pipe events, 2 for our own encoder —
-/// see the module docs) so every shape decodes the same way. What remains is
+/// cppTango non-pipe event, 2 for pipe events; see the module docs). What remains is
 /// exactly the real CDR body's bytes, ready for a **fresh** [`CdrReader`]
 /// (position 0 of the returned slice correctly reproduces the sender's
 /// alignment decisions — see the module docs for why offset-0 and the

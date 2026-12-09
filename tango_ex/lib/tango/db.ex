@@ -92,6 +92,35 @@ defmodule Tango.Db do
     void_command(db, "DbExportDevice", argin, opts)
   end
 
+  @doc "Assign `device_alias` to an existing device."
+  def put_device_alias(db, device, device_alias, opts \\ [])
+      when is_binary(device) and is_binary(device_alias) do
+    void_command(db, "DbPutDeviceAlias", [device, device_alias], opts)
+  end
+
+  @doc "Mark a device offline and withdraw its endpoint offer."
+  def unexport_device(db, device, opts \\ []) when is_binary(device) do
+    case DeviceProxy.command_inout(db, "DbUnExportDevice", device, opts) do
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc "Publish an offer with `:device`, `:host`, `:pid`, `:version`, `:endpoints`, and optional `:ior`."
+  def export_device_endpoints(db, offer, opts \\ []) do
+    with {:ok, argin} <- Codec.export_device_endpoints_argin(offer) do
+      void_command(db, "DbExportDeviceEndpoints", argin, opts)
+    end
+  end
+
+  @doc "Discover ordered candidates and diagnostics for a device name or alias over Database IIOP."
+  def import_device_endpoints(db, device, opts \\ []) do
+    with {:ok, argin} <- Codec.import_device_endpoints_argin(device, opts),
+         {:ok, lines} <- command_string_array(db, "DbImportDeviceEndpoints", argin, opts) do
+      Codec.parse_device_endpoints(lines)
+    end
+  end
+
   # A DevVarStringArray-in / DEV_VOID-out Database write (DbAddDevice/DbExportDevice):
   # any successful reply (a void argout) means the write applied.
   defp void_command(db, command, argin, opts) do

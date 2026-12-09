@@ -1,10 +1,7 @@
 //! Hand-written CORBA-CDR primitive runtime.
 //!
-//! This is the *only* hand-written marshalling code in the crate; everything in
-//! `generated.rs` (the Tango types and their encode/decode) is emitted from the
-//! language-neutral IR and bottoms out in the `Cdr` trait implemented here.
-//!
-//! Byte rules mirror `Tango.CDR` (the omniORB-validated Elixir oracle) exactly:
+//! The Tango IDL types use the `Cdr` trait implemented here. The CORBA Common
+//! Data Representation rules used by this codec are:
 //!
 //!   * scalars in the stream's byte order (`ByteOrder`, little-endian by default,
 //!     the flag a GIOP message / CDR encapsulation advertises),
@@ -20,9 +17,6 @@
 //! never panics on hostile input. A truncated buffer, a bad enum ordinal, an
 //! over-large length prefix, or an unknown `Any` TypeCode are all typed errors —
 //! a codec facing real network bytes must not crash the process.
-//!
-//! The differential test asserts `decode ∘ encode` over the IR-derived golden
-//! bytes reproduces them exactly, anchoring this runtime to the oracle.
 
 /// Byte order of a CDR stream (or an encapsulation): the flag GIOP / a TypeCode
 /// encapsulation carries. `0` = big-endian, non-zero = little-endian.
@@ -79,7 +73,7 @@ pub enum DecodeError {
 }
 
 /// Append-only CDR write cursor. Alignment is computed from `buf.len()`, i.e.
-/// relative to the start of the stream, exactly as `Tango.CDR.align/2` does.
+/// relative to the start of the stream.
 #[derive(Default)]
 pub struct CdrWriter {
     pub buf: Vec<u8>,
@@ -200,7 +194,7 @@ impl CdrWriter {
 }
 
 /// Read cursor over a borrowed buffer. Alignment is computed from `pos`,
-/// mirroring the writer (and `Tango.CDR.dalign/2`). Every read is bounds-checked
+/// mirroring the writer. Every read is bounds-checked
 /// and returns `Result`, so a truncated or hostile buffer is a typed error.
 pub struct CdrReader<'a> {
     pub buf: &'a [u8],

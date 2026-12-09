@@ -800,8 +800,7 @@ mod tests {
         };
         let mut w = CdrWriter::with_order(order);
         av.cdr_encode(&mut w);
-        // Our encoder always emits two dummy words ahead of the real body
-        // (module doc, `wire.rs`); either count decodes identically.
+        // Exercise the decoder's two-word padding path.
         let mut body = wire::DUMMY_PADDING_WORD.to_le_bytes().to_vec();
         body.extend(wire::DUMMY_PADDING_WORD.to_le_bytes());
         body.extend(w.into_bytes());
@@ -812,9 +811,7 @@ mod tests {
     /// a PUB publishes one `double_scalar.idl5_change` event and one
     /// heartbeat; the consumer actor, subscribed only to the event topic,
     /// decodes the event and delivers it through `subscribe`'s broadcast
-    /// receiver. This is the live-`recv`/topic-filter/decode path the
-    /// BEAM-fixture tests in `tests/wire.rs` (C6) never touch — those are
-    /// pure decode, no socket at all.
+    /// receiver. The wire tests exercise decoding without sockets.
     #[tokio::test]
     async fn subscribe_delivers_a_real_change_event_over_loopback() {
         let mut pub_sock = PubSocket::new();

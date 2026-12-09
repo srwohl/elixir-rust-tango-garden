@@ -8,11 +8,10 @@ defmodule Tango.Event do
     * **event** — 4 frames: `[topic, endian, CDR(ZmqCallInfo), data]`
     * **heartbeat** — 3 frames: `[topic, endian, CDR(ZmqCallInfo)]`
 
-  `endian` is a single byte (1 = little, 0 = big). The data frame is prefixed
-  with **8 bytes** (two `0xDEC0DEC0` padding longs) before the marshalled
-  `AttributeValue_5`; `ZmqAttributeValue_5` has the exact field order of
-  `AttributeValue_5`, so the body decodes with `Tango.CDR.dec_attribute_value_5/3`
-  at offset 8.
+  `endian` is a single byte (1 = little, 0 = big). Attribute events carry one
+  `0xDEC0DEC0` padding word on the wire, but the body is CDR-aligned as if it
+  starts at offset 8 in cppTango's marshalling buffer. The decoder also accepts
+  frames from older `tango_ex` publishers that emitted two words.
   """
   alias Tango.{CallInfo, CDR}
 
@@ -27,10 +26,9 @@ defmodule Tango.Event do
           error: term()
         }
 
-  # cppTango prefixes the event data frame with two 0xDEC0DEC0 padding longs so
-  # the marshalled struct starts 8-byte aligned (its zero-copy scheme). We emit
-  # the same little-endian padding and align the body to offset 8.
-  @data_padding <<0xC0, 0xDE, 0xC0, 0xDE, 0xC0, 0xDE, 0xC0, 0xDE>>
+  # cppTango aligns the body at offset 8, then omits one of the two padding
+  # words when it sends a non-pipe event. Stock consumers expect one wire word.
+  @data_padding <<0xC0, 0xDE, 0xC0, 0xDE>>
 
   @doc """
   Build the 3 frames of a Tango ZMQ **heartbeat** message: `[topic, endian,
@@ -45,7 +43,7 @@ defmodule Tango.Event do
   @doc """
   Build the 4 frames of a Tango ZMQ **event** carrying an `AttributeValue_5`:
   `[topic, endian, CDR(ZmqCallInfo), padding <> CDR(AttributeValue_5)@8]`.
-  `ctr` is the per-channel event counter cppTango increments per push.
+  `ctr` is the event counter cppTango checks per topic.
   """
   @spec encode_event(binary(), non_neg_integer(), map()) :: [binary()]
   def encode_event(topic, ctr, attr_value_5) do
@@ -96,7 +94,7 @@ defmodule Tango.Event do
   Connect a chumak SUB to a subscription's event endpoint, filter on its topic,
   and return the next decoded event (or `{:error, :timeout}`).
 
-  Requires the vendored `chumak` app on the code path (see `scripts/mix.sh`).
+  Mix includes `chumak` by default; vendored deployments can still use `CHUMAK_EBIN`.
   """
   @spec receive_one(Tango.EventSubscription.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def receive_one(%Tango.EventSubscription{} = sub, opts \\ []) do

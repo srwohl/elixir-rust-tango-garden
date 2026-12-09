@@ -2,13 +2,12 @@
 //! tiny hand-written device implements a few trait methods, and `dispatch_*`
 //! must decode the request args, call the right method, and encode the reply.
 //!
-//! Expected bytes are built with the *same* `Cdr` codec the differential test
-//! already pinned to the omniORB oracle — so this asserts the generated dispatch
-//! wiring (arg decode + method selection + reply encode + inherits delegation)
-//! is correct, without re-proving the codec.
+//! Expected bytes use the same `Cdr` codec as dispatch: these tests check method
+//! selection, argument and reply handling, and delegation to inherited interfaces,
+//! not independent wire conformance.
 
 use tango_cdr::{Cdr, CdrWriter};
-use tango_server_api::server::{
+use tango_server::idl::server::{
     dispatch_Device, dispatch_Device_5, Device, Device_2, Device_3, Device_4, Device_5, Dispatch,
 };
 use tango_types::generated::{DevFailed, DevState, TangoAny};
@@ -127,11 +126,8 @@ fn dispatch_delegates_up_the_inherits_chain() {
         dispatch_Device_5(&mut d, "_get_name", &[]),
         Dispatch::Reply(encoded(&"dev5".to_string()))
     );
-    // No current Tango op reaches the `Opaque`/`UnsupportedCodec` seam — it
-    // exists only for a bare `objref` slot, which no IDL operation uses (see
-    // `Tango.Codegen.RustServer`'s moduledoc). `read_pipe_5` used to be the
-    // one example (`DevPipeDataElt`'s `recursive_ref` was unsupported); it is
-    // now fully typed, proven live client-side in tango-client's pipe ops.
+    // No current Tango operation uses the bare `objref` slot that would
+    // produce an `Opaque`/`UnsupportedCodec` outcome.
     assert_eq!(
         dispatch_Device_5(&mut d, "no_such_op", &[]),
         Dispatch::UnknownOp
